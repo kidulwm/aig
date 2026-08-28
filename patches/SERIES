@@ -1,0 +1,4 @@
+# aig patch series — applied in order by apply.sh
+# Format: filename, then # comment
+#
+0001-std-expose-a-namespace.patch  # lib/std/std.zig: pub const a = @import("a/a.zig");

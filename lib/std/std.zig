@@ -1,3 +1,6 @@
+// aig: a-namespace stdlib extensions (Kidul toolchain additions)
+pub const a = @import("a/a.zig");
+
 pub const ArrayHashMap = array_hash_map.ArrayHashMap;
 pub const ArrayHashMapUnmanaged = array_hash_map.ArrayHashMapUnmanaged;
 pub const AutoArrayHashMap = array_hash_map.AutoArrayHashMap;
