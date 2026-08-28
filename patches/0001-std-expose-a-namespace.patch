@@ -1,11 +1,11 @@
 diff --git a/lib/std/std.zig b/lib/std/std.zig
-index 5c500d3f..56b525c3 100644
+index aaaaaaaaa..bbbbbbbbb 100644
 --- a/lib/std/std.zig
 +++ b/lib/std/std.zig
 @@ -1,3 +1,6 @@
 +// aig: a-namespace stdlib extensions (Kidul toolchain additions)
 +pub const a = @import("a/a.zig");
 +
- pub const ArrayHashMap = array_hash_map.ArrayHashMap;
- pub const ArrayHashMapUnmanaged = array_hash_map.ArrayHashMapUnmanaged;
- pub const AutoArrayHashMap = array_hash_map.AutoArrayHashMap;
+ pub const AutoHashMap = hash_map.AutoHashMap;
+ pub const AutoHashMapUnmanaged = hash_map.AutoHashMapUnmanaged;
+ pub const BitStack = @import("BitStack.zig");

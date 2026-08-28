@@ -74,7 +74,7 @@ pub fn testAll(b: *Build, build_opts: BuildOptions) *Step {
         elf_step.dependOn(testImageBase(b, .{ .target = musl_target }));
         elf_step.dependOn(testInitArrayOrder(b, .{ .target = musl_target }));
         elf_step.dependOn(testLargeAlignmentExe(b, .{ .target = musl_target }));
-        // https://github.com/ziglang/zig/issues/17449
+        // https://codeberg.org/ziglang/zig/issues/31580
         // elf_step.dependOn(testLargeBss(b, .{ .target = musl_target }));
         elf_step.dependOn(testLinkingC(b, .{ .target = musl_target }));
         elf_step.dependOn(testLinkingCpp(b, .{ .target = musl_target }));
@@ -1323,7 +1323,7 @@ fn testGcSectionsZig(b: *Build, opts: Options) *Step {
             \\extern var live_var2: i32;
             \\extern fn live_fn2() void;
             \\pub fn main() void {
-            \\    var stdout_writer = std.fs.File.stdout().writerStreaming(&.{});
+            \\    var stdout_writer = std.Io.File.stdout().writerStreaming(std.Options.debug_io, &.{});
             \\    stdout_writer.interface.print("{d} {d}\n", .{ live_var1, live_var2 }) catch @panic("fail");
             \\    live_fn2();
             \\}
@@ -1365,7 +1365,7 @@ fn testGcSectionsZig(b: *Build, opts: Options) *Step {
             \\extern var live_var2: i32;
             \\extern fn live_fn2() void;
             \\pub fn main() void {
-            \\    var stdout_writer = std.fs.File.stdout().writerStreaming(&.{});
+            \\    var stdout_writer = std.Io.File.stdout().writerStreaming(std.Options.debug_io, &.{});
             \\    stdout_writer.interface.print("{d} {d}\n", .{ live_var1, live_var2 }) catch @panic("fail");
             \\    live_fn2();
             \\}

@@ -1,3 +1,23 @@
+const Coff = @This();
+
+const builtin = @import("builtin");
+const native_endian = builtin.cpu.arch.endian();
+
+const std = @import("std");
+const Io = std.Io;
+const assert = std.debug.assert;
+const log = std.log.scoped(.link);
+
+const codegen = @import("../codegen.zig");
+const Compilation = @import("../Compilation.zig");
+const InternPool = @import("../InternPool.zig");
+const link = @import("../link.zig");
+const MappedFile = @import("MappedFile.zig");
+const target_util = @import("../target.zig");
+const Type = @import("../Type.zig");
+const Value = @import("../Value.zig");
+const Zcu = @import("../Zcu.zig");
+
 base: link.File,
 mf: MappedFile,
 nodes: std.MultiArrayList(Node),
@@ -631,12 +651,14 @@ fn create(
         else => return error.UnsupportedCOFFArchitecture,
     };
 
+    const io = comp.io;
+
     const coff = try arena.create(Coff);
-    const file = try path.root_dir.handle.adaptToNewApi().createFile(comp.io, path.sub_path, .{
+    const file = try path.root_dir.handle.createFile(io, path.sub_path, .{
         .read = true,
-        .mode = link.File.determineMode(comp.config.output_mode, comp.config.link_mode),
+        .permissions = link.File.determinePermissions(comp.config.output_mode, comp.config.link_mode),
     });
-    errdefer file.close(comp.io);
+    errdefer file.close(io);
     coff.* = .{
         .base = .{
             .tag = .coff2,
@@ -644,14 +666,14 @@ fn create(
             .comp = comp,
             .emit = path,
 
-            .file = .adaptFromNewApi(file),
+            .file = file,
             .gc_sections = false,
             .print_gc_sections = false,
             .build_id = .none,
             .allow_shlib_undefined = false,
             .stack_size = 0,
         },
-        .mf = try .init(file, comp.gpa),
+        .mf = try .init(file, comp.gpa, io),
         .nodes = .empty,
         .import_table = .{
             .ni = .none,
@@ -1204,34 +1226,26 @@ pub fn globalSymbol(coff: *Coff, name: []const u8, lib_name: ?[]const u8) !Symbo
 fn navSection(
     coff: *Coff,
     zcu: *Zcu,
-    nav_fr: @FieldType(@FieldType(InternPool.Nav, "status"), "fully_resolved"),
+    nav_resolved: @typeInfo(@FieldType(InternPool.Nav, "resolved")).optional.child,
 ) !Symbol.Index {
     const ip = &zcu.intern_pool;
     const default: String, const attributes: ObjectSectionAttributes =
-        switch (ip.indexToKey(nav_fr.val)) {
-            else => .{ .@".rdata", .{ .read = true } },
-            .variable => |variable| if (variable.is_threadlocal and
-                coff.base.comp.config.any_non_single_threaded)
-                .{ .@".tls$", .{ .read = true, .write = true } }
-            else
-                .{ .@".data", .{ .read = true, .write = true } },
-            .@"extern" => |@"extern"| if (@"extern".is_threadlocal and
-                coff.base.comp.config.any_non_single_threaded)
-                .{ .@".tls$", .{ .read = true, .write = true } }
-            else if (ip.isFunctionType(@"extern".ty))
-                .{ .@".text", .{ .read = true, .execute = true } }
-            else if (@"extern".is_const)
-                .{ .@".rdata", .{ .read = true } }
-            else
-                .{ .@".data", .{ .read = true, .write = true } },
-            .func => .{ .@".text", .{ .read = true, .execute = true } },
+        if (nav_resolved.@"threadlocal" and coff.base.comp.config.any_non_single_threaded) .{
+            .@".tls$", .{ .read = true, .write = true },
+        } else if (ip.isFunctionType(nav_resolved.type)) .{
+            .@".text", .{ .read = true, .execute = true },
+        } else if (nav_resolved.@"const") .{
+            .@".rdata", .{ .read = true },
+        } else .{
+            .@".data", .{ .read = true, .write = true },
         };
+
     return (try coff.objectSectionMapIndex(
-        (try coff.getOrPutOptionalString(nav_fr.@"linksection".toSlice(ip))).unwrap() orelse default,
-        switch (nav_fr.@"linksection") {
+        (try coff.getOrPutOptionalString(nav_resolved.@"linksection".toSlice(ip))).unwrap() orelse default,
+        switch (nav_resolved.@"linksection") {
             .none => coff.mf.flags.block_size,
-            else => switch (nav_fr.alignment) {
-                .none => Type.fromInterned(ip.typeOf(nav_fr.val)).abiAlignment(zcu),
+            else => switch (nav_resolved.@"align") {
+                .none => Type.fromInterned(ip.typeOf(nav_resolved.value)).abiAlignment(zcu),
                 else => |alignment| alignment,
             }.toStdMem(),
         },
@@ -1514,23 +1528,18 @@ fn updateNavInner(coff: *Coff, pt: Zcu.PerThread, nav_index: InternPool.Nav.Inde
     const ip = &zcu.intern_pool;
 
     const nav = ip.getNav(nav_index);
-    const nav_val = nav.status.fully_resolved.val;
-    const nav_init = switch (ip.indexToKey(nav_val)) {
-        else => nav_val,
-        .variable => |variable| variable.init,
-        .@"extern", .func => .none,
-    };
-    if (nav_init == .none or !Type.fromInterned(ip.typeOf(nav_init)).hasRuntimeBits(zcu)) return;
+    if (ip.indexToKey(nav.resolved.?.value) == .@"extern") return;
+    if (!Type.fromInterned(nav.resolved.?.type).hasRuntimeBits(zcu)) return;
 
     const nmi = try coff.navMapIndex(zcu, nav_index);
     const si = nmi.symbol(coff);
     const ni = ni: {
         switch (si.get(coff).ni) {
             .none => {
-                const sec_si = try coff.navSection(zcu, nav.status.fully_resolved);
+                const sec_si = try coff.navSection(zcu, nav.resolved.?);
                 try coff.nodes.ensureUnusedCapacity(gpa, 1);
                 const ni = try coff.mf.addLastChildNode(gpa, sec_si.node(coff), .{
-                    .alignment = pt.navAlignment(nav_index).toStdMem(),
+                    .alignment = zcu.navAlignment(nav_index).toStdMem(),
                     .moved = true,
                 });
                 coff.nodes.appendAssumeCapacity(.{ .nav = nmi });
@@ -1554,7 +1563,7 @@ fn updateNavInner(coff: *Coff, pt: Zcu.PerThread, nav_index: InternPool.Nav.Inde
             &coff.base,
             pt,
             zcu.navSrcLoc(nav_index),
-            .fromInterned(nav_init),
+            .fromInterned(nav.resolved.?.value),
             &nw.interface,
             .{ .atom_index = @intFromEnum(si) },
         ) catch |err| switch (err) {
@@ -1565,7 +1574,7 @@ fn updateNavInner(coff: *Coff, pt: Zcu.PerThread, nav_index: InternPool.Nav.Inde
         si.applyLocationRelocs(coff);
     }
 
-    if (nav.status.fully_resolved.@"linksection".unwrap()) |_| {
+    if (nav.resolved.?.@"linksection".unwrap()) |_| {
         try ni.resize(&coff.mf, gpa, si.get(coff).size);
         var parent_ni = ni;
         while (true) {
@@ -1652,12 +1661,12 @@ fn updateFuncInner(
     const ni = ni: {
         switch (si.get(coff).ni) {
             .none => {
-                const sec_si = try coff.navSection(zcu, nav.status.fully_resolved);
+                const sec_si = try coff.navSection(zcu, nav.resolved.?);
                 try coff.nodes.ensureUnusedCapacity(gpa, 1);
                 const mod = zcu.navFileScope(func.owner_nav).mod.?;
                 const target = &mod.resolved_target.result;
                 const ni = try coff.mf.addLastChildNode(gpa, sec_si.node(coff), .{
-                    .alignment = switch (nav.status.fully_resolved.alignment) {
+                    .alignment = switch (nav.resolved.?.@"align") {
                         .none => switch (mod.optimize_mode) {
                             .Debug,
                             .ReleaseSafe,
@@ -1727,22 +1736,20 @@ pub fn flush(
     const comp = coff.base.comp;
     if (comp.compiler_rt_dyn_lib) |crt_file| {
         const gpa = comp.gpa;
+        const io = comp.io;
         const compiler_rt_sub_path = try std.fs.path.join(gpa, &.{
             std.fs.path.dirname(coff.base.emit.sub_path) orelse "",
             std.fs.path.basename(crt_file.full_object_path.sub_path),
         });
         defer gpa.free(compiler_rt_sub_path);
-        crt_file.full_object_path.root_dir.handle.copyFile(
+        std.Io.Dir.copyFile(
+            crt_file.full_object_path.root_dir.handle,
             crt_file.full_object_path.sub_path,
             coff.base.emit.root_dir.handle,
             compiler_rt_sub_path,
+            io,
             .{},
-        ) catch |err| switch (err) {
-            else => |e| return comp.link_diags.fail("Copy '{s}' failed: {s}", .{
-                compiler_rt_sub_path,
-                @errorName(e),
-            }),
-        };
+        ) catch |err| return comp.link_diags.fail("copy '{s}' failed: {t}", .{ compiler_rt_sub_path, err });
     }
 }
 
@@ -2358,10 +2365,16 @@ pub fn deleteExport(coff: *Coff, exported: Zcu.Exported, name: InternPool.NullTe
     _ = name;
 }
 
-pub fn dump(coff: *Coff, tid: Zcu.PerThread.Id) void {
-    const w, _ = std.debug.lockStderrWriter(&.{});
-    defer std.debug.unlockStderrWriter();
-    coff.printNode(tid, w, .root, 0) catch {};
+pub fn dump(coff: *Coff, tid: Zcu.PerThread.Id) Io.Cancelable!void {
+    const comp = coff.base.comp;
+    const io = comp.io;
+    var buffer: [512]u8 = undefined;
+    const stderr = try io.lockStderr(&buffer, null);
+    defer io.unlockStderr();
+    const w = &stderr.file_writer.interface;
+    coff.printNode(tid, w, .root, 0) catch |err| switch (err) {
+        error.WriteFailed => return stderr.err.?,
+    };
 }
 
 pub fn printNode(
@@ -2459,19 +2472,3 @@ pub fn printNode(
         }
     }
 }
-
-const assert = std.debug.assert;
-const builtin = @import("builtin");
-const codegen = @import("../codegen.zig");
-const Compilation = @import("../Compilation.zig");
-const Coff = @This();
-const InternPool = @import("../InternPool.zig");
-const link = @import("../link.zig");
-const log = std.log.scoped(.link);
-const MappedFile = @import("MappedFile.zig");
-const native_endian = builtin.cpu.arch.endian();
-const std = @import("std");
-const target_util = @import("../target.zig");
-const Type = @import("../Type.zig");
-const Value = @import("../Value.zig");
-const Zcu = @import("../Zcu.zig");

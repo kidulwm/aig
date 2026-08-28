@@ -110,7 +110,7 @@ pub const StringIndexAdapter = struct {
     }
 
     pub fn hash(_: @This(), adapted_key: []const u8) u64 {
-        assert(mem.indexOfScalar(u8, adapted_key, 0) == null);
+        assert(mem.findScalar(u8, adapted_key, 0) == null);
         return hashString(adapted_key);
     }
 };
@@ -1526,9 +1526,9 @@ pub fn HashMapUnmanaged(
         }
 
         comptime {
-            if (!builtin.strip_debug_info) _ = switch (builtin.zig_backend) {
-                .stage2_llvm => &dbHelper,
-                .stage2_x86_64 => KV,
+            if (!builtin.strip_debug_info) switch (builtin.zig_backend) {
+                .stage2_llvm => _ = &dbHelper,
+                .stage2_x86_64 => _ = @as(KV, undefined),
                 else => {},
             };
         }

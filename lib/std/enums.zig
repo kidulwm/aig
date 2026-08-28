@@ -22,7 +22,7 @@ pub fn fromInt(comptime E: type, integer: anytype) ?E {
     // without requiring an inline loop.
     // This generates better machine code.
     for (values(E)) |value| {
-        if (@intFromEnum(value) == integer) return @enumFromInt(integer);
+        if (@intFromEnum(value) == integer) return value;
     }
     return null;
 }
@@ -42,6 +42,7 @@ pub fn EnumFieldStruct(comptime E: type, comptime Data: type, comptime field_def
 /// The result array is in the same order as the input.
 pub inline fn valuesFromFields(comptime E: type, comptime fields: []const EnumField) []const E {
     comptime {
+        @setEvalBranchQuota(@typeInfo(E).@"enum".fields.len + eval_branch_quota_cushion);
         var result: [fields.len]E = undefined;
         for (&result, fields) |*r, f| {
             r.* = @enumFromInt(f.value);
@@ -53,7 +54,7 @@ pub inline fn valuesFromFields(comptime E: type, comptime fields: []const EnumFi
 
 /// Returns the set of all named values in the given enum, in
 /// declaration order.
-pub fn values(comptime E: type) []const E {
+pub inline fn values(comptime E: type) []const E {
     return comptime valuesFromFields(E, @typeInfo(E).@"enum".fields);
 }
 
@@ -61,7 +62,9 @@ pub fn values(comptime E: type) []const E {
 /// panic when `e` has no tagged value.
 /// Returns the tag name for `e` or null if no tag exists.
 pub fn tagName(comptime E: type, e: E) ?[:0]const u8 {
-    return inline for (@typeInfo(E).@"enum".fields) |f| {
+    const fields = @typeInfo(E).@"enum".fields;
+    @setEvalBranchQuota(fields.len);
+    return inline for (fields) |f| {
         if (@intFromEnum(e) == f.value) break f.name;
     } else null;
 }
@@ -202,48 +205,6 @@ test "directEnumArrayDefault slice" {
     try testing.expectEqualSlices(u8, "default", array[2]);
 }
 
-/// Deprecated: Use @field(E, @tagName(tag)) or @field(E, string)
-pub fn nameCast(comptime E: type, comptime value: anytype) E {
-    return comptime blk: {
-        const V = @TypeOf(value);
-        if (V == E) break :blk value;
-        const name: ?[]const u8 = switch (@typeInfo(V)) {
-            .enum_literal, .@"enum" => @tagName(value),
-            .pointer => value,
-            else => null,
-        };
-        if (name) |n| {
-            if (@hasField(E, n)) {
-                break :blk @field(E, n);
-            }
-            @compileError("Enum " ++ @typeName(E) ++ " has no field named " ++ n);
-        }
-        @compileError("Cannot cast from " ++ @typeName(@TypeOf(value)) ++ " to " ++ @typeName(E));
-    };
-}
-
-test nameCast {
-    const A = enum(u1) { a = 0, b = 1 };
-    const B = enum(u1) { a = 1, b = 0 };
-    try testing.expectEqual(A.a, nameCast(A, .a));
-    try testing.expectEqual(A.a, nameCast(A, A.a));
-    try testing.expectEqual(A.a, nameCast(A, B.a));
-    try testing.expectEqual(A.a, nameCast(A, "a"));
-    try testing.expectEqual(A.a, nameCast(A, @as(*const [1]u8, "a")));
-    try testing.expectEqual(A.a, nameCast(A, @as([:0]const u8, "a")));
-    try testing.expectEqual(A.a, nameCast(A, @as([]const u8, "a")));
-
-    try testing.expectEqual(B.a, nameCast(B, .a));
-    try testing.expectEqual(B.a, nameCast(B, A.a));
-    try testing.expectEqual(B.a, nameCast(B, B.a));
-    try testing.expectEqual(B.a, nameCast(B, "a"));
-
-    try testing.expectEqual(B.b, nameCast(B, .b));
-    try testing.expectEqual(B.b, nameCast(B, A.b));
-    try testing.expectEqual(B.b, nameCast(B, B.b));
-    try testing.expectEqual(B.b, nameCast(B, "b"));
-}
-
 test fromInt {
     const E1 = enum {
         A,
@@ -253,6 +214,7 @@ test fromInt {
         B,
     };
     const E3 = enum(i8) { A, _ };
+    const E4 = enum(u8) { A };
 
     var zero: u8 = 0;
     var one: u16 = 1;
@@ -266,6 +228,10 @@ test fromInt {
     try testing.expectEqual(null, fromInt(E1, one));
     try testing.expectEqual(null, fromInt(E3, 128));
     try testing.expectEqual(null, fromInt(E3, -129));
+
+    // `fromInt` used to produce a compiler error instead of `null` if trying to convert an integer
+    // that wasn't out of range, but also wasn't a valid value.
+    try testing.expectEqual(null, fromInt(E4, 1));
 }
 
 /// A set of enum elements, backed by a bitfield.  If the enum
@@ -286,7 +252,7 @@ pub fn EnumSet(comptime E: type) type {
         /// The maximum number of items in this set.
         pub const len = Indexer.count;
 
-        bits: BitSet = BitSet.initEmpty(),
+        bits: BitSet = .empty,
 
         /// Initializes the set using a struct of bools
         pub fn init(init_values: EnumFieldStruct(E, bool, false)) Self {
@@ -312,19 +278,27 @@ pub fn EnumSet(comptime E: type) type {
             return result;
         }
 
+        /// A set containing no keys.
+        pub const empty: Self = .{ .bits = .empty };
+
+        /// A set containing all possible keys.
+        pub const full: Self = .{ .bits = .full };
+
+        /// Deprecated: use `.empty`.
         /// Returns a set containing no keys.
         pub fn initEmpty() Self {
-            return .{ .bits = BitSet.initEmpty() };
+            return .empty;
         }
 
+        /// Deprecated: use `.full`.
         /// Returns a set containing all possible keys.
         pub fn initFull() Self {
-            return .{ .bits = BitSet.initFull() };
+            return .full;
         }
 
         /// Returns a set containing multiple keys.
         pub fn initMany(keys: []const Key) Self {
-            var set = initEmpty();
+            var set: Self = .empty;
             for (keys) |key| set.insert(key);
             return set;
         }
@@ -474,7 +448,7 @@ pub fn EnumMap(comptime E: type, comptime V: type) type {
         const BitSet = std.StaticBitSet(Indexer.count);
 
         /// Bits determining whether items are in the map
-        bits: BitSet = BitSet.initEmpty(),
+        bits: BitSet = .empty,
         /// Values of items in the map.  If the associated
         /// bit is zero, the value is undefined.
         values: [Indexer.count]Value = undefined,
@@ -509,7 +483,7 @@ pub fn EnumMap(comptime E: type, comptime V: type) type {
         /// Consider using EnumArray instead if the map will remain full.
         pub fn initFull(value: Value) Self {
             var result: Self = .{
-                .bits = Self.BitSet.initFull(),
+                .bits = .full,
                 .values = undefined,
             };
             @memset(&result.values, value);
@@ -527,7 +501,7 @@ pub fn EnumMap(comptime E: type, comptime V: type) type {
         pub fn initFullWithDefault(comptime default: ?Value, init_values: EnumFieldStruct(E, Value, default)) Self {
             @setEvalBranchQuota(2 * @typeInfo(E).@"enum".fields.len);
             var result: Self = .{
-                .bits = Self.BitSet.initFull(),
+                .bits = .full,
                 .values = undefined,
             };
             inline for (0..Self.len) |i| {
@@ -539,25 +513,25 @@ pub fn EnumMap(comptime E: type, comptime V: type) type {
         }
 
         /// The number of items in the map.
-        pub fn count(self: Self) usize {
+        pub fn count(self: *const Self) usize {
             return self.bits.count();
         }
 
         /// Checks if the map contains an item.
-        pub fn contains(self: Self, key: Key) bool {
+        pub fn contains(self: *const Self, key: Key) bool {
             return self.bits.isSet(Indexer.indexOf(key));
         }
 
         /// Gets the value associated with a key.
         /// If the key is not in the map, returns null.
-        pub fn get(self: Self, key: Key) ?Value {
+        pub fn get(self: *const Self, key: Key) ?Value {
             const index = Indexer.indexOf(key);
             return if (self.bits.isSet(index)) self.values[index] else null;
         }
 
         /// Gets the value associated with a key, which must
         /// exist in the map.
-        pub fn getAssertContains(self: Self, key: Key) Value {
+        pub fn getAssertContains(self: *const Self, key: Key) Value {
             const index = Indexer.indexOf(key);
             assert(self.bits.isSet(index));
             return self.values[index];
@@ -721,16 +695,14 @@ pub fn BoundedEnumMultiset(comptime E: type, comptime CountSize: type) type {
             return self;
         }
 
-        /// Initializes the multiset with a count of zero.
-        pub fn initEmpty() Self {
-            return initWithCount(0);
-        }
+        /// A multiset with a count of zero.
+        pub const empty: Self = .initWithCount(0);
 
         /// Initializes the multiset with all keys at the
         /// same count.
         pub fn initWithCount(comptime c: CountSize) Self {
             return .{
-                .counts = EnumArray(E, CountSize).initDefault(c, .{}),
+                .counts = .initDefault(c, .{}),
             };
         }
 
@@ -889,7 +861,7 @@ pub fn BoundedEnumMultiset(comptime E: type, comptime CountSize: type) type {
 test EnumMultiset {
     const Ball = enum { red, green, blue };
 
-    const empty = EnumMultiset(Ball).initEmpty();
+    const empty = EnumMultiset(Ball).empty;
     const r0_g1_b2 = EnumMultiset(Ball).init(.{
         .red = 0,
         .green = 1,
@@ -1196,8 +1168,8 @@ pub fn EnumArray(comptime E: type, comptime V: type) type {
 test "pure EnumSet fns" {
     const Suit = enum { spades, hearts, clubs, diamonds };
 
-    const empty = EnumSet(Suit).initEmpty();
-    const full = EnumSet(Suit).initFull();
+    const empty = EnumSet(Suit).empty;
+    const full = EnumSet(Suit).full;
     const black = EnumSet(Suit).initMany(&[_]Suit{ .spades, .clubs });
     const red = EnumSet(Suit).initMany(&[_]Suit{ .hearts, .diamonds });
 
@@ -1258,8 +1230,8 @@ test "pure EnumSet fns" {
 
 test "EnumSet empty" {
     const E = enum {};
-    const empty = EnumSet(E).initEmpty();
-    const full = EnumSet(E).initFull();
+    const empty = EnumSet(E).empty;
+    const full = EnumSet(E).full;
 
     try std.testing.expect(empty.eql(full));
     try std.testing.expect(empty.complement().eql(full));
@@ -1270,13 +1242,13 @@ test "EnumSet empty" {
 test "EnumSet const iterator" {
     const Direction = enum { up, down, left, right };
     const diag_move = init: {
-        var move = EnumSet(Direction).initEmpty();
+        var move = EnumSet(Direction).empty;
         move.insert(.right);
         move.insert(.up);
         break :init move;
     };
 
-    var result = EnumSet(Direction).initEmpty();
+    var result = EnumSet(Direction).empty;
     var it = diag_move.iterator();
     while (it.next()) |dir| {
         result.insert(dir);

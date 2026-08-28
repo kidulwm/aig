@@ -137,7 +137,6 @@ pub const ResolveError = error{
     SanitizeThreadRequiresLibCpp,
     LibCRequiresLibUnwind,
     LibCppRequiresLibUnwind,
-    OsRequiresLibC,
     LibCppRequiresLibC,
     LibUnwindRequiresLibC,
     TargetCannotDynamicLink,
@@ -226,10 +225,6 @@ pub fn resolve(options: Options) ResolveError!Config {
     };
 
     const link_libc = b: {
-        if (target_util.osRequiresLibC(target)) {
-            if (options.link_libc == false) return error.OsRequiresLibC;
-            break :b true;
-        }
         if (link_libcpp) {
             if (options.link_libc == false) return error.LibCppRequiresLibC;
             break :b true;
@@ -244,13 +239,14 @@ pub fn resolve(options: Options) ResolveError!Config {
             // so we default to linking libc for now.
             .freebsd,
             .netbsd,
+            .openbsd,
             => break :b true,
             else => {},
         }
         if (options.ensure_libc_on_non_freestanding and target.os.tag != .freestanding)
             break :b true;
 
-        break :b false;
+        break :b target.requiresLibC();
     };
 
     const link_mode = b: {
@@ -260,7 +256,7 @@ pub fn resolve(options: Options) ResolveError!Config {
             .Exe => true,
         };
 
-        if (target_util.cannotDynamicLink(target)) {
+        if (!target_util.canDynamicLink(target)) {
             if (options.link_mode == .dynamic) return error.TargetCannotDynamicLink;
             break :b .static;
         }
@@ -269,9 +265,9 @@ pub fn resolve(options: Options) ResolveError!Config {
             break :b .dynamic;
         }
         if (explicitly_exe_or_dyn_lib and link_libc and
-            (target_util.osRequiresLibC(target) or
+            (target.requiresLibC() or
                 // For these libcs, Zig can only provide dynamic libc when cross-compiling.
-                ((target.isGnuLibC() or target.isFreeBSDLibC() or target.isNetBSDLibC()) and
+                ((target.isGnuLibC() or target.isFreeBSDLibC() or target.isNetBSDLibC() or target.isOpenBSDLibC()) and
                     !options.resolved_target.is_native_abi)))
         {
             if (options.link_mode == .static) return error.LibCRequiresDynamicLinking;
@@ -291,7 +287,7 @@ pub fn resolve(options: Options) ResolveError!Config {
             // When targeting systems where the kernel and libc are developed alongside each other,
             // dynamic linking is the better default; static libc may contain code that requires
             // the very latest kernel version.
-            if (target.isFreeBSDLibC() or target.isNetBSDLibC()) {
+            if (target.isFreeBSDLibC() or target.isNetBSDLibC() or target.isOpenBSDLibC()) {
                 break :b .dynamic;
             }
         }
@@ -477,12 +473,7 @@ pub fn resolve(options: Options) ResolveError!Config {
             break :b true;
         }
         if (options.pie) |pie| break :b pie;
-        break :b if (options.output_mode == .Exe) switch (target.os.tag) {
-            .fuchsia,
-            .openbsd,
-            => true,
-            else => target.os.tag.isDarwin(),
-        } else false;
+        break :b if (options.output_mode == .Exe) target_util.defaultPie(target) else false;
     };
 
     const lto: std.zig.LtoMode = b: {

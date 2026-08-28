@@ -103,15 +103,20 @@ pub const Options = struct {
         /// self-signed certificate.
         self_signed,
         /// Verify that the server certificate is authorized by a given ca bundle.
-        bundle: Certificate.Bundle,
+        bundle: struct {
+            gpa: std.mem.Allocator,
+            io: std.Io,
+            lock: *std.Io.RwLock,
+            bundle: *Certificate.Bundle,
+        },
     },
     write_buffer: []u8,
     read_buffer: []u8,
     /// Cryptographically secure random bytes. The pointer is not captured; data is only
     /// read during `init`.
-    entropy: *const [176]u8,
-    /// Current time according to the wall clock / calendar, in seconds.
-    realtime_now_seconds: i64,
+    entropy: *const [entropy_len]u8,
+    /// Current time according to the wall clock / calendar.
+    realtime_now: std.Io.Timestamp,
 
     /// If non-null, ssl secrets are logged to this stream. Creating such a log file allows
     /// other programs with access to that file to decrypt all traffic over this connection.
@@ -130,11 +135,11 @@ pub const Options = struct {
     allow_truncation_attacks: bool = false,
     /// Populated when `error.TlsAlert` is returned from `init`.
     alert: ?*tls.Alert = null,
+
+    pub const entropy_len = 240;
 };
 
-const InitError = error{
-    WriteFailed,
-    ReadFailed,
+pub const InitError = error{
     InsufficientEntropy,
     DiskQuota,
     LockViolation,
@@ -180,7 +185,7 @@ const InitError = error{
     NotSquare,
     NonCanonical,
     WeakPublicKey,
-};
+} || std.Io.Writer.Error || std.Io.Reader.ShortError || std.Io.Cancelable;
 
 /// Initiates a TLS handshake and establishes a TLSv1.2 or TLSv1.3 session.
 ///
@@ -200,7 +205,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
     var server_hello_rand: [32]u8 = undefined;
     const legacy_session_id = options.entropy[32..64].*;
 
-    var key_share = KeyShare.init(options.entropy[64..176].*) catch |err| switch (err) {
+    var key_share = KeyShare.init(options.entropy[64..240]) catch |err| switch (err) {
         // Only possible to happen if the seed is all zeroes.
         error.IdentityElement => return error.InsufficientEntropy,
     };
@@ -284,6 +289,8 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
     }
 
     var tls_version: tls.ProtocolVersion = undefined;
+    var chain: Certificate.Chain = if (Certificate.Chain != void) .empty;
+    defer if (Certificate.Chain != void) chain.deinit();
     // These are used for two purposes:
     // * Detect whether a certificate is the first one presented, in which case
     //   we need to verify the host name.
@@ -325,7 +332,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
     var handshake_cipher: tls.HandshakeCipher = undefined;
     var main_cert_pub_key: CertificatePublicKey = undefined;
     var tls12_negotiated_group: ?tls.NamedGroup = null;
-    const now_sec = options.realtime_now_seconds;
+    const now_sec = options.realtime_now.toSeconds();
 
     var cleartext_fragment_start: usize = 0;
     var cleartext_fragment_end: usize = 0;
@@ -334,10 +341,11 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
         // Ensure the input buffer pointer is stable in this scope.
         input.rebase(tls.max_ciphertext_record_len) catch |err| switch (err) {
             error.EndOfStream => {}, // We have assurance the remainder of stream can be buffered.
+            error.ReadFailed => |e| return e,
         };
         const record_header = input.peek(tls.record_header_len) catch |err| switch (err) {
             error.EndOfStream => return error.TlsConnectionTruncated,
-            error.ReadFailed => return error.ReadFailed,
+            error.ReadFailed => |e| return e,
         };
         const record_ct = input.takeEnumNonexhaustive(tls.ContentType, .big) catch unreachable; // already peeked
         input.toss(2); // legacy_version
@@ -612,7 +620,9 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             else => unreachable,
                         }
                         const certs_size = hsd.decode(u24);
-                        var certs_decoder = try hsd.sub(certs_size);
+                        const certs = try hsd.sub(certs_size);
+
+                        var certs_decoder = certs;
                         while (!certs_decoder.eof()) {
                             try certs_decoder.ensure(3);
                             const cert_size = certs_decoder.decode(u24);
@@ -654,7 +664,11 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     handshake_state = .trust_chain_established;
                                     break :cert;
                                 },
-                                .bundle => |ca_bundle| if (ca_bundle.verify(subject, now_sec)) |_| {
+                                .bundle => |ca| if (verify: {
+                                    try ca.lock.lockShared(ca.io);
+                                    defer ca.lock.unlockShared(ca.io);
+                                    break :verify ca.bundle.verify(subject, now_sec);
+                                }) {
                                     handshake_state = .trust_chain_established;
                                     break :cert;
                                 } else |err| switch (err) {
@@ -666,6 +680,25 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             prev_cert = subject;
                             cert_index += 1;
                         }
+
+                        if (Certificate.Chain != void) {
+                            certs_decoder = certs;
+                            while (!certs_decoder.eof()) {
+                                try certs_decoder.ensure(3);
+                                const cert_size = certs_decoder.decode(u24);
+                                const certd = try certs_decoder.sub(cert_size);
+                                chain.addCert(certd.rest()) catch |err| switch (err) {
+                                    error.Unexpected => return error.TlsCertificateNotVerified,
+                                };
+                                if (tls_version == .tls_1_3) {
+                                    try certs_decoder.ensure(2);
+                                    const total_ext_size = certs_decoder.decode(u16);
+                                    const all_extd = try certs_decoder.sub(total_ext_size);
+                                    _ = all_extd;
+                                }
+                            }
+                        }
+
                         cert_buf_index += 1;
                     },
                     .server_key_exchange => {
@@ -673,7 +706,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         if (cipher_state != .cleartext) return error.TlsUnexpectedMessage;
                         switch (handshake_state) {
                             .trust_chain_established => {},
-                            .certificate => return error.TlsCertificateNotVerified,
+                            .certificate => try tryDownloadRootCert(&chain, &options),
                             else => return error.TlsUnexpectedMessage,
                         }
 
@@ -792,7 +825,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         if (cipher_state != .handshake) return error.TlsUnexpectedMessage;
                         switch (handshake_state) {
                             .trust_chain_established => {},
-                            .certificate => return error.TlsCertificateNotVerified,
+                            .certificate => try tryDownloadRootCert(&chain, &options),
                             else => return error.TlsUnexpectedMessage,
                         }
                         switch (handshake_cipher) {
@@ -1158,7 +1191,7 @@ fn readIndirect(c: *Client) Reader.Error!usize {
                 P.AEAD.decrypt(cleartext, ciphertext, auth_tag, ad, nonce, pv.server_key) catch
                     return failRead(c, error.TlsBadRecordMac);
                 // TODO use scalar, non-slice version
-                const msg = mem.trimRight(u8, cleartext, "\x00");
+                const msg = mem.trimEnd(u8, cleartext, "\x00");
                 break :cleartext .{ msg.len - 1, @enumFromInt(msg[msg.len - 1]) };
             },
             .tls_1_2 => {
@@ -1330,12 +1363,12 @@ const KeyShare = struct {
         crypto.dh.X25519.shared_length,
     );
 
-    fn init(seed: [112]u8) error{IdentityElement}!KeyShare {
+    fn init(seed: *const [176]u8) error{IdentityElement}!KeyShare {
         return .{
-            .ml_kem768_kp = .generate(),
-            .secp256r1_kp = try .generateDeterministic(seed[0..32].*),
-            .secp384r1_kp = try .generateDeterministic(seed[32..80].*),
-            .x25519_kp = try .generateDeterministic(seed[80..112].*),
+            .ml_kem768_kp = try .generateDeterministic(seed[0..64].*),
+            .secp256r1_kp = try .generateDeterministic(seed[64..96].*),
+            .secp384r1_kp = try .generateDeterministic(seed[96..144].*),
+            .x25519_kp = try .generateDeterministic(seed[144..176].*),
             .sk_buf = undefined,
             .sk_len = 0,
         };
@@ -1567,6 +1600,30 @@ const CertificatePublicKey = struct {
         }
     }
 };
+
+fn tryDownloadRootCert(chain: *Certificate.Chain, options: *const Options) !void {
+    if (Certificate.Chain != void) switch (options.ca) {
+        else => {},
+        .bundle => |ca| {
+            chain.verify(options.realtime_now) catch |err| switch (err) {
+                error.Unexpected => return error.TlsCertificateNotVerified,
+                else => |e| return e,
+            };
+            var bundle: Certificate.Bundle = .empty;
+            defer bundle.deinit(ca.gpa);
+            if (bundle.rescan(ca.gpa, ca.io, options.realtime_now)) {
+                try ca.lock.lock(ca.io);
+                defer ca.lock.unlock(ca.io);
+                std.mem.swap(Certificate.Bundle, ca.bundle, &bundle);
+            } else |err| switch (err) {
+                error.Canceled => |e| return e,
+                else => {},
+            }
+            return; // the os has verified the certificate for us
+        },
+    };
+    return error.TlsCertificateNotVerified;
+}
 
 /// The priority order here is chosen based on what crypto algorithms Zig has
 /// available in the standard library as well as what is faster. Following are

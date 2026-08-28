@@ -88,7 +88,7 @@ const Action = struct {
         while (needle_it.next()) |needle_tok| {
             const hay_tok = hay_it.next() orelse break;
             if (mem.startsWith(u8, needle_tok, "{")) {
-                const closing_brace = mem.indexOf(u8, needle_tok, "}") orelse return error.MissingClosingBrace;
+                const closing_brace = mem.find(u8, needle_tok, "}") orelse return error.MissingClosingBrace;
                 if (closing_brace != needle_tok.len - 1) return error.ClosingBraceNotLast;
 
                 const name = needle_tok[1..closing_brace];
@@ -133,7 +133,7 @@ const Action = struct {
         assert(act.tag == .contains);
         const hay = mem.trim(u8, haystack, " ");
         const phrase = mem.trim(u8, act.phrase.resolve(b, step), " ");
-        return mem.indexOf(u8, hay, phrase) != null;
+        return mem.find(u8, hay, phrase) != null;
     }
 
     /// Returns true if the `phrase` does not exist within the haystack.
@@ -547,12 +547,14 @@ pub fn checkComputeCompare(
 fn make(step: *Step, make_options: Step.MakeOptions) !void {
     _ = make_options;
     const b = step.owner;
+    const io = b.graph.io;
     const gpa = b.allocator;
     const check_object: *CheckObject = @fieldParentPtr("step", step);
     try step.singleUnchangingWatchInput(check_object.source);
 
     const src_path = check_object.source.getPath3(b, step);
     const contents = src_path.root_dir.handle.readFileAllocOptions(
+        io,
         src_path.sub_path,
         gpa,
         .limited(check_object.max_bytes),
@@ -1662,7 +1664,7 @@ const MachODumper = struct {
 
             .dump_section => {
                 const name = mem.sliceTo(@as([*:0]const u8, @ptrCast(check.data.items.ptr + check.payload.dump_section)), 0);
-                const sep_index = mem.indexOfScalar(u8, name, ',') orelse
+                const sep_index = mem.findScalar(u8, name, ',') orelse
                     return step.fail("invalid section name: {s}", .{name});
                 const segname = name[0..sep_index];
                 const sectname = name[sep_index + 1 ..];
@@ -1700,6 +1702,10 @@ const ElfDumper = struct {
             return error.InvalidArchiveMagicNumber;
         }
 
+        if (!mem.isAligned(bytes.len, 2)) {
+            return error.InvalidArchivePadding;
+        }
+
         var ctx = ArchiveContext{
             .gpa = gpa,
             .data = bytes,
@@ -1713,8 +1719,8 @@ const ElfDumper = struct {
         }
 
         while (true) {
-            if (reader.seek >= ctx.data.len) break;
             if (!mem.isAligned(reader.seek, 2)) reader.seek += 1;
+            if (reader.seek >= ctx.data.len) break;
 
             const hdr = try reader.takeStruct(elf.ar_hdr, .little);
 
@@ -1808,16 +1814,16 @@ const ElfDumper = struct {
                 files.putAssumeCapacityNoClobber(object.off - @sizeOf(elf.ar_hdr), object.name);
             }
 
-            var symbols = std.AutoArrayHashMap(usize, std.array_list.Managed([]const u8)).init(ctx.gpa);
+            var symbols: std.array_hash_map.Auto(usize, std.array_list.Managed([]const u8)) = .empty;
             defer {
                 for (symbols.values()) |*value| {
                     value.deinit();
                 }
-                symbols.deinit();
+                symbols.deinit(ctx.gpa);
             }
 
             for (ctx.symtab.items) |entry| {
-                const gop = try symbols.getOrPut(@intCast(entry.off));
+                const gop = try symbols.getOrPut(ctx.gpa, @intCast(entry.off));
                 if (!gop.found_existing) {
                     gop.value_ptr.* = std.array_list.Managed([]const u8).init(ctx.gpa);
                 }

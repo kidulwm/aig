@@ -11,11 +11,13 @@ const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 const IpAddress = std.Io.net.IpAddress;
 const errnoBug = std.Io.Threaded.errnoBug;
+const closeFd = std.Io.Threaded.closeFd;
 const posix = std.posix;
+const posixSocketModeProtocol = Io.Threaded.posixSocketModeProtocol;
 
 /// Must be a thread-safe allocator.
 gpa: Allocator,
-mutex: std.Thread.Mutex,
+mutex: Io.Mutex,
 main_fiber_buffer: [@sizeOf(Fiber) + Fiber.max_result_size]u8 align(@alignOf(Fiber)),
 threads: Thread.List,
 
@@ -30,8 +32,8 @@ const changes_buffer_len = 64;
 
 const Thread = struct {
     thread: std.Thread,
-    idle_context: Context,
-    current_context: *Context,
+    idle_context: Io.fiber.Context,
+    current_context: *Io.fiber.Context,
     ready_queue: ?*Fiber,
     kq_fd: posix.fd_t,
     idle_search_index: u32,
@@ -64,7 +66,7 @@ const Thread = struct {
     };
 
     fn deinit(thread: *Thread, gpa: Allocator) void {
-        posix.close(thread.kq_fd);
+        closeFd(thread.kq_fd);
         assert(thread.wait_queues.count() == 0);
         thread.wait_queues.deinit(gpa);
         thread.* = undefined;
@@ -73,7 +75,7 @@ const Thread = struct {
 
 const Fiber = struct {
     required_align: void align(4),
-    context: Context,
+    context: Io.fiber.Context,
     awaiter: ?*Fiber,
     queue_next: ?*Fiber,
     cancel_thread: ?*Thread,
@@ -157,8 +159,11 @@ pub const InitOptions = struct {
     n_threads: ?usize = null,
 };
 
+pub const InitError = Allocator.Error || CreateFileDescriptorError;
+
 pub fn init(k: *Kqueue, gpa: Allocator, options: InitOptions) !void {
     assert(options.n_threads != 0);
+
     const n_threads = @max(1, options.n_threads orelse std.Thread.getCpuCount() catch 1);
     const threads_size = n_threads * @sizeOf(Thread);
     const idle_stack_end_offset = std.mem.alignForward(usize, threads_size + idle_stack_size, std.heap.page_size_max);
@@ -166,7 +171,7 @@ pub fn init(k: *Kqueue, gpa: Allocator, options: InitOptions) !void {
     errdefer gpa.free(allocated_slice);
     k.* = .{
         .gpa = gpa,
-        .mutex = .{},
+        .mutex = .init,
         .main_fiber_buffer = undefined,
         .threads = .{
             .allocated = @ptrCast(allocated_slice[0..threads_size]),
@@ -181,7 +186,7 @@ pub fn init(k: *Kqueue, gpa: Allocator, options: InitOptions) !void {
         .awaiter = null,
         .queue_next = null,
         .cancel_thread = null,
-        .awaiting_completions = .initEmpty(),
+        .awaiting_completions = .empty,
     };
     const main_thread = &k.threads.allocated[0];
     Thread.self = main_thread;
@@ -204,12 +209,12 @@ pub fn init(k: *Kqueue, gpa: Allocator, options: InitOptions) !void {
         },
         .current_context = &main_fiber.context,
         .ready_queue = null,
-        .kq_fd = try posix.kqueue(),
+        .kq_fd = try createFileDescriptor(),
         .idle_search_index = 1,
         .steal_ready_search_index = 1,
         .wait_queues = .empty,
     };
-    errdefer std.posix.close(main_thread.kq_fd);
+    errdefer closeFd(main_thread.kq_fd);
     std.log.debug("created main idle {*}", .{&main_thread.idle_context});
     std.log.debug("created main {*}", .{main_fiber});
 }
@@ -229,6 +234,23 @@ pub fn deinit(k: *Kqueue) void {
     for (k.threads.allocated[1..active_threads]) |*thread| thread.thread.join();
     gpa.free(allocated_ptr[0..idle_stack_end_offset]);
     k.* = undefined;
+}
+
+pub const CreateFileDescriptorError = error{
+    /// The per-process limit on the number of open file descriptors has been reached.
+    ProcessFdQuotaExceeded,
+    /// The system-wide limit on the total number of open files has been reached.
+    SystemFdQuotaExceeded,
+} || Io.UnexpectedError;
+
+pub fn createFileDescriptor() CreateFileDescriptorError!posix.fd_t {
+    const rc = posix.system.kqueue();
+    switch (posix.errno(rc)) {
+        .SUCCESS => return @intCast(rc),
+        .MFILE => return error.ProcessFdQuotaExceeded,
+        .NFILE => return error.SystemFdQuotaExceeded,
+        else => |err| return posix.unexpectedErrno(err),
+    }
 }
 
 fn findReadyFiber(k: *Kqueue, thread: *Thread) ?*Fiber {
@@ -270,12 +292,12 @@ fn yield(k: *Kqueue, maybe_ready_fiber: ?*Fiber, pending_task: SwitchMessage.Pen
         &thread.idle_context;
     const message: SwitchMessage = .{
         .contexts = .{
-            .prev = thread.current_context,
-            .ready = ready_context,
+            .old = thread.current_context,
+            .new = ready_context,
         },
         .pending_task = pending_task,
     };
-    std.log.debug("switching from {*} to {*}", .{ message.contexts.prev, message.contexts.ready });
+    std.log.debug("switching from {*} to {*}", .{ message.contexts.old, message.contexts.new });
     contextSwitch(&message).handle(k);
 }
 
@@ -314,7 +336,10 @@ fn schedule(k: *Kqueue, thread: *Thread, ready_queue: Fiber.Queue) void {
             },
         };
         // If an error occurs it only pessimises scheduling.
-        _ = posix.kevent(idle_search_thread.kq_fd, &changes, &.{}, null) catch {};
+        _ = kevent(idle_search_thread.kq_fd, &changes, &.{}, null) catch |err| {
+            // TODO handle EINTR for cancellation purposes
+            @panic(@errorName(err)); // TODO
+        };
         return;
     }
     spawn_thread: {
@@ -334,7 +359,7 @@ fn schedule(k: *Kqueue, thread: *Thread, ready_queue: Fiber.Queue) void {
             .idle_context = undefined,
             .current_context = &new_thread.idle_context,
             .ready_queue = ready_queue.head,
-            .kq_fd = posix.kqueue() catch |err| {
+            .kq_fd = createFileDescriptor() catch |err| {
                 @atomicStore(u32, &k.threads.reserved, new_thread_index, .release);
                 // no more access to `thread` after giving up reservation
                 std.log.warn("unable to create worker thread due to kqueue init failure: {t}", .{err});
@@ -348,7 +373,7 @@ fn schedule(k: *Kqueue, thread: *Thread, ready_queue: Fiber.Queue) void {
             .stack_size = idle_stack_size,
             .allocator = k.gpa,
         }, threadEntry, .{ k, new_thread_index }) catch |err| {
-            posix.close(new_thread.kq_fd);
+            closeFd(new_thread.kq_fd);
             @atomicStore(u32, &k.threads.reserved, new_thread_index, .release);
             // no more access to `thread` after giving up reservation
             std.log.warn("unable to create worker thread due spawn failure: {s}", .{@errorName(err)});
@@ -369,7 +394,7 @@ fn schedule(k: *Kqueue, thread: *Thread, ready_queue: Fiber.Queue) void {
     )) |old_head| ready_queue.tail.queue_next = old_head;
 }
 
-fn mainIdle(k: *Kqueue, message: *const SwitchMessage) callconv(.withStackAlign(.c, @max(@alignOf(Thread), @alignOf(Context)))) noreturn {
+fn mainIdle(k: *Kqueue, message: *const SwitchMessage) callconv(.withStackAlign(.c, @max(@alignOf(Thread), @alignOf(Io.fiber.Context)))) noreturn {
     message.handle(k);
     k.idle(&k.threads.allocated[0]);
     k.yield(@ptrCast(&k.main_fiber_buffer), .nothing);
@@ -409,9 +434,9 @@ fn idle(k: *Kqueue, thread: *Thread) void {
             k.yield(ready_fiber, .nothing);
             maybe_ready_fiber = null;
         }
-        const n = posix.kevent(thread.kq_fd, &.{}, &events_buffer, null) catch |err| {
+        const n = kevent(thread.kq_fd, &.{}, &events_buffer, null) catch |err| {
             // TODO handle EINTR for cancellation purposes
-            @panic(@errorName(err));
+            @panic(@errorName(err)); // TODO
         };
         var maybe_ready_queue: ?Fiber.Queue = null;
         for (events_buffer[0..n]) |event| switch (@as(Completion.UserData, @enumFromInt(event.udata))) {
@@ -459,10 +484,7 @@ fn idle(k: *Kqueue, thread: *Thread) void {
 }
 
 const SwitchMessage = struct {
-    contexts: extern struct {
-        prev: *Context,
-        ready: *Context,
-    },
+    contexts: Io.fiber.Switch,
     pending_task: PendingTask,
 
     const PendingTask = union(enum) {
@@ -470,25 +492,16 @@ const SwitchMessage = struct {
         reschedule,
         recycle: *Fiber,
         register_awaiter: *?*Fiber,
-        register_select: []const *Io.AnyFuture,
-        mutex_lock: struct {
-            prev_state: Io.Mutex.State,
-            mutex: *Io.Mutex,
-        },
-        condition_wait: struct {
-            cond: *Io.Condition,
-            mutex: *Io.Mutex,
-        },
         exit,
     };
 
     fn handle(message: *const SwitchMessage, k: *Kqueue) void {
         const thread: *Thread = .current();
-        thread.current_context = message.contexts.ready;
+        thread.current_context = message.contexts.new;
         switch (message.pending_task) {
             .nothing => {},
-            .reschedule => if (message.contexts.prev != &thread.idle_context) {
-                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.prev));
+            .reschedule => if (message.contexts.old != &thread.idle_context) {
+                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.old));
                 assert(prev_fiber.queue_next == null);
                 k.schedule(thread, .{ .head = prev_fiber, .tail = prev_fiber });
             },
@@ -496,76 +509,10 @@ const SwitchMessage = struct {
                 k.recycle(fiber);
             },
             .register_awaiter => |awaiter| {
-                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.prev));
+                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.old));
                 assert(prev_fiber.queue_next == null);
                 if (@atomicRmw(?*Fiber, awaiter, .Xchg, prev_fiber, .acq_rel) == Fiber.finished)
                     k.schedule(thread, .{ .head = prev_fiber, .tail = prev_fiber });
-            },
-            .register_select => |futures| {
-                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.prev));
-                assert(prev_fiber.queue_next == null);
-                for (futures) |any_future| {
-                    const future_fiber: *Fiber = @ptrCast(@alignCast(any_future));
-                    if (@atomicRmw(?*Fiber, &future_fiber.awaiter, .Xchg, prev_fiber, .acq_rel) == Fiber.finished) {
-                        const closure: *AsyncClosure = .fromFiber(future_fiber);
-                        if (!@atomicRmw(bool, &closure.already_awaited, .Xchg, true, .seq_cst)) {
-                            k.schedule(thread, .{ .head = prev_fiber, .tail = prev_fiber });
-                        }
-                    }
-                }
-            },
-            .mutex_lock => |mutex_lock| {
-                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.prev));
-                assert(prev_fiber.queue_next == null);
-                var prev_state = mutex_lock.prev_state;
-                while (switch (prev_state) {
-                    else => next_state: {
-                        prev_fiber.queue_next = @ptrFromInt(@intFromEnum(prev_state));
-                        break :next_state @cmpxchgWeak(
-                            Io.Mutex.State,
-                            &mutex_lock.mutex.state,
-                            prev_state,
-                            @enumFromInt(@intFromPtr(prev_fiber)),
-                            .release,
-                            .acquire,
-                        );
-                    },
-                    .unlocked => @cmpxchgWeak(
-                        Io.Mutex.State,
-                        &mutex_lock.mutex.state,
-                        .unlocked,
-                        .locked_once,
-                        .acquire,
-                        .acquire,
-                    ) orelse {
-                        prev_fiber.queue_next = null;
-                        k.schedule(thread, .{ .head = prev_fiber, .tail = prev_fiber });
-                        return;
-                    },
-                }) |next_state| prev_state = next_state;
-            },
-            .condition_wait => |condition_wait| {
-                const prev_fiber: *Fiber = @alignCast(@fieldParentPtr("context", message.contexts.prev));
-                assert(prev_fiber.queue_next == null);
-                const cond_impl = prev_fiber.resultPointer(Condition);
-                cond_impl.* = .{
-                    .tail = prev_fiber,
-                    .event = .queued,
-                };
-                if (@cmpxchgStrong(
-                    ?*Fiber,
-                    @as(*?*Fiber, @ptrCast(&condition_wait.cond.state)),
-                    null,
-                    prev_fiber,
-                    .release,
-                    .acquire,
-                )) |waiting_fiber| {
-                    const waiting_cond_impl = waiting_fiber.?.resultPointer(Condition);
-                    assert(waiting_cond_impl.tail.queue_next == null);
-                    waiting_cond_impl.tail.queue_next = prev_fiber;
-                    waiting_cond_impl.tail = prev_fiber;
-                }
-                condition_wait.mutex.unlock(k.io());
             },
             .exit => for (k.threads.allocated[0..@atomicLoad(u32, &k.threads.active, .acquire)]) |*each_thread| {
                 const changes = [_]posix.Kevent{
@@ -578,203 +525,17 @@ const SwitchMessage = struct {
                         .udata = @intFromEnum(Completion.UserData.exit),
                     },
                 };
-                _ = posix.kevent(each_thread.kq_fd, &changes, &.{}, null) catch |err| {
-                    @panic(@errorName(err));
+                _ = kevent(each_thread.kq_fd, &changes, &.{}, null) catch |err| {
+                    // TODO handle EINTR for cancellation purposes
+                    @panic(@errorName(err)); // TODO
                 };
             },
         }
     }
 };
 
-const Context = switch (builtin.cpu.arch) {
-    .aarch64 => extern struct {
-        sp: u64,
-        fp: u64,
-        pc: u64,
-    },
-    .x86_64 => extern struct {
-        rsp: u64,
-        rbp: u64,
-        rip: u64,
-    },
-    else => |arch| @compileError("unimplemented architecture: " ++ @tagName(arch)),
-};
-
 inline fn contextSwitch(message: *const SwitchMessage) *const SwitchMessage {
-    return @fieldParentPtr("contexts", switch (builtin.cpu.arch) {
-        .aarch64 => asm volatile (
-            \\ ldp x0, x2, [x1]
-            \\ ldr x3, [x2, #16]
-            \\ mov x4, sp
-            \\ stp x4, fp, [x0]
-            \\ adr x5, 0f
-            \\ ldp x4, fp, [x2]
-            \\ str x5, [x0, #16]
-            \\ mov sp, x4
-            \\ br x3
-            \\0:
-            : [received_message] "={x1}" (-> *const @FieldType(SwitchMessage, "contexts")),
-            : [message_to_send] "{x1}" (&message.contexts),
-            : .{
-              .x0 = true,
-              .x1 = true,
-              .x2 = true,
-              .x3 = true,
-              .x4 = true,
-              .x5 = true,
-              .x6 = true,
-              .x7 = true,
-              .x8 = true,
-              .x9 = true,
-              .x10 = true,
-              .x11 = true,
-              .x12 = true,
-              .x13 = true,
-              .x14 = true,
-              .x15 = true,
-              .x16 = true,
-              .x17 = true,
-              .x19 = true,
-              .x20 = true,
-              .x21 = true,
-              .x22 = true,
-              .x23 = true,
-              .x24 = true,
-              .x25 = true,
-              .x26 = true,
-              .x27 = true,
-              .x28 = true,
-              .x30 = true,
-              .z0 = true,
-              .z1 = true,
-              .z2 = true,
-              .z3 = true,
-              .z4 = true,
-              .z5 = true,
-              .z6 = true,
-              .z7 = true,
-              .z8 = true,
-              .z9 = true,
-              .z10 = true,
-              .z11 = true,
-              .z12 = true,
-              .z13 = true,
-              .z14 = true,
-              .z15 = true,
-              .z16 = true,
-              .z17 = true,
-              .z18 = true,
-              .z19 = true,
-              .z20 = true,
-              .z21 = true,
-              .z22 = true,
-              .z23 = true,
-              .z24 = true,
-              .z25 = true,
-              .z26 = true,
-              .z27 = true,
-              .z28 = true,
-              .z29 = true,
-              .z30 = true,
-              .z31 = true,
-              .p0 = true,
-              .p1 = true,
-              .p2 = true,
-              .p3 = true,
-              .p4 = true,
-              .p5 = true,
-              .p6 = true,
-              .p7 = true,
-              .p8 = true,
-              .p9 = true,
-              .p10 = true,
-              .p11 = true,
-              .p12 = true,
-              .p13 = true,
-              .p14 = true,
-              .p15 = true,
-              .fpcr = true,
-              .fpsr = true,
-              .ffr = true,
-              .memory = true,
-            }),
-        .x86_64 => asm volatile (
-            \\ movq 0(%%rsi), %%rax
-            \\ movq 8(%%rsi), %%rcx
-            \\ leaq 0f(%%rip), %%rdx
-            \\ movq %%rsp, 0(%%rax)
-            \\ movq %%rbp, 8(%%rax)
-            \\ movq %%rdx, 16(%%rax)
-            \\ movq 0(%%rcx), %%rsp
-            \\ movq 8(%%rcx), %%rbp
-            \\ jmpq *16(%%rcx)
-            \\0:
-            : [received_message] "={rsi}" (-> *const @FieldType(SwitchMessage, "contexts")),
-            : [message_to_send] "{rsi}" (&message.contexts),
-            : .{
-              .rax = true,
-              .rcx = true,
-              .rdx = true,
-              .rbx = true,
-              .rsi = true,
-              .rdi = true,
-              .r8 = true,
-              .r9 = true,
-              .r10 = true,
-              .r11 = true,
-              .r12 = true,
-              .r13 = true,
-              .r14 = true,
-              .r15 = true,
-              .mm0 = true,
-              .mm1 = true,
-              .mm2 = true,
-              .mm3 = true,
-              .mm4 = true,
-              .mm5 = true,
-              .mm6 = true,
-              .mm7 = true,
-              .zmm0 = true,
-              .zmm1 = true,
-              .zmm2 = true,
-              .zmm3 = true,
-              .zmm4 = true,
-              .zmm5 = true,
-              .zmm6 = true,
-              .zmm7 = true,
-              .zmm8 = true,
-              .zmm9 = true,
-              .zmm10 = true,
-              .zmm11 = true,
-              .zmm12 = true,
-              .zmm13 = true,
-              .zmm14 = true,
-              .zmm15 = true,
-              .zmm16 = true,
-              .zmm17 = true,
-              .zmm18 = true,
-              .zmm19 = true,
-              .zmm20 = true,
-              .zmm21 = true,
-              .zmm22 = true,
-              .zmm23 = true,
-              .zmm24 = true,
-              .zmm25 = true,
-              .zmm26 = true,
-              .zmm27 = true,
-              .zmm28 = true,
-              .zmm29 = true,
-              .zmm30 = true,
-              .zmm31 = true,
-              .fpsr = true,
-              .fpcr = true,
-              .mxcsr = true,
-              .rflags = true,
-              .dirflag = true,
-              .memory = true,
-            }),
-        else => |arch| @compileError("unimplemented architecture: " ++ @tagName(arch)),
-    });
+    return @fieldParentPtr("contexts", Io.fiber.contextSwitch(&message.contexts));
 }
 
 fn mainIdleEntry() callconv(.naked) void {
@@ -854,26 +615,17 @@ pub fn io(k: *Kqueue) Io {
             .concurrent = concurrent,
             .await = await,
             .cancel = cancel,
-            .cancelRequested = cancelRequested,
-            .select = select,
 
             .groupAsync = groupAsync,
-            .groupWait = groupWait,
+            .groupConcurrent = groupConcurrent,
+            .groupAwait = groupAwait,
             .groupCancel = groupCancel,
 
-            .mutexLock = mutexLock,
-            .mutexLockUncancelable = mutexLockUncancelable,
-            .mutexUnlock = mutexUnlock,
-
-            .conditionWait = conditionWait,
-            .conditionWaitUncancelable = conditionWaitUncancelable,
-            .conditionWake = conditionWake,
-
-            .dirMake = dirMake,
-            .dirMakePath = dirMakePath,
-            .dirMakeOpenPath = dirMakeOpenPath,
+            .dirCreateDir = dirCreateDir,
+            .dirCreateDirPath = dirCreateDirPath,
+            .dirCreateDirPathOpen = dirCreateDirPathOpen,
             .dirStat = dirStat,
-            .dirStatPath = dirStatPath,
+            .dirStatFile = dirStatFile,
 
             .fileStat = fileStat,
             .dirAccess = dirAccess,
@@ -888,7 +640,6 @@ pub fn io(k: *Kqueue) Io {
             .fileReadPositional = fileReadPositional,
             .fileSeekBy = fileSeekBy,
             .fileSeekTo = fileSeekTo,
-            .openSelfExe = openSelfExe,
 
             .now = now,
             .sleep = sleep,
@@ -900,6 +651,7 @@ pub fn io(k: *Kqueue) Io {
             .netConnectIp = netConnectIp,
             .netConnectUnix = netConnectUnix,
             .netClose = netClose,
+            .netShutdown = netShutdown,
             .netRead = netRead,
             .netWrite = netWrite,
             .netSend = netSend,
@@ -961,7 +713,7 @@ fn concurrent(
         .awaiter = null,
         .queue_next = null,
         .cancel_thread = null,
-        .awaiting_completions = .initEmpty(),
+        .awaiting_completions = .empty,
     };
     closure.* = .{
         .kqueue = k,
@@ -1012,25 +764,41 @@ fn cancelRequested(userdata: ?*anyopaque) bool {
 
 fn groupAsync(
     userdata: ?*anyopaque,
-    group: *Io.Group,
+    type_erased: *Io.Group,
     context: []const u8,
-    context_alignment: std.mem.Alignment,
-    start: *const fn (*Io.Group, context: *const anyopaque) void,
+    context_alignment: Alignment,
+    start: *const fn (context: *const anyopaque) void,
 ) void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
-    _ = group;
+    _ = type_erased;
     _ = context;
     _ = context_alignment;
     _ = start;
     @panic("TODO");
 }
 
-fn groupWait(userdata: ?*anyopaque, group: *Io.Group, token: *anyopaque) void {
+fn groupConcurrent(
+    userdata: ?*anyopaque,
+    type_erased: *Io.Group,
+    context: []const u8,
+    context_alignment: Alignment,
+    start: *const fn (context: *const anyopaque) void,
+) Io.ConcurrentError!void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
-    _ = group;
-    _ = token;
+    _ = type_erased;
+    _ = context;
+    _ = context_alignment;
+    _ = start;
+    @panic("TODO");
+}
+
+fn groupAwait(userdata: ?*anyopaque, type_erased: *Io.Group, initial_token: *anyopaque) Io.Cancelable!void {
+    const k: *Kqueue = @ptrCast(@alignCast(userdata));
+    _ = k;
+    _ = type_erased;
+    _ = initial_token;
     @panic("TODO");
 }
 
@@ -1042,109 +810,58 @@ fn groupCancel(userdata: ?*anyopaque, group: *Io.Group, token: *anyopaque) void 
     @panic("TODO");
 }
 
-fn select(userdata: ?*anyopaque, futures: []const *Io.AnyFuture) Io.Cancelable!usize {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    _ = k;
-    _ = futures;
-    @panic("TODO");
-}
-
-fn mutexLock(userdata: ?*anyopaque, prev_state: Io.Mutex.State, mutex: *Io.Mutex) Io.Cancelable!void {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    _ = k;
-    _ = prev_state;
-    _ = mutex;
-    @panic("TODO");
-}
-fn mutexLockUncancelable(userdata: ?*anyopaque, prev_state: Io.Mutex.State, mutex: *Io.Mutex) void {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    _ = k;
-    _ = prev_state;
-    _ = mutex;
-    @panic("TODO");
-}
-fn mutexUnlock(userdata: ?*anyopaque, prev_state: Io.Mutex.State, mutex: *Io.Mutex) void {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    _ = k;
-    _ = prev_state;
-    _ = mutex;
-    @panic("TODO");
-}
-
-fn conditionWait(userdata: ?*anyopaque, cond: *Io.Condition, mutex: *Io.Mutex) Io.Cancelable!void {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    k.yield(null, .{ .condition_wait = .{ .cond = cond, .mutex = mutex } });
-    const thread = Thread.current();
-    const fiber = thread.currentFiber();
-    const cond_impl = fiber.resultPointer(Condition);
-    try mutex.lock(k.io());
-    switch (cond_impl.event) {
-        .queued => {},
-        .wake => |wake| if (fiber.queue_next) |next_fiber| switch (wake) {
-            .one => if (@cmpxchgStrong(
-                ?*Fiber,
-                @as(*?*Fiber, @ptrCast(&cond.state)),
-                null,
-                next_fiber,
-                .release,
-                .acquire,
-            )) |old_fiber| {
-                const old_cond_impl = old_fiber.?.resultPointer(Condition);
-                assert(old_cond_impl.tail.queue_next == null);
-                old_cond_impl.tail.queue_next = next_fiber;
-                old_cond_impl.tail = cond_impl.tail;
-            },
-            .all => k.schedule(thread, .{ .head = next_fiber, .tail = cond_impl.tail }),
-        },
-    }
-    fiber.queue_next = null;
-}
-
-fn conditionWaitUncancelable(userdata: ?*anyopaque, cond: *Io.Condition, mutex: *Io.Mutex) void {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    _ = k;
-    _ = cond;
-    _ = mutex;
-    @panic("TODO");
-}
-fn conditionWake(userdata: ?*anyopaque, cond: *Io.Condition, wake: Io.Condition.Wake) void {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    const waiting_fiber = @atomicRmw(?*Fiber, @as(*?*Fiber, @ptrCast(&cond.state)), .Xchg, null, .acquire) orelse return;
-    waiting_fiber.resultPointer(Condition).event = .{ .wake = wake };
-    k.yield(waiting_fiber, .reschedule);
-}
-
-fn dirMake(userdata: ?*anyopaque, dir: Dir, sub_path: []const u8, mode: Dir.Mode) Dir.MakeError!void {
+fn dirCreateDir(userdata: ?*anyopaque, dir: Dir, sub_path: []const u8, permissions: Dir.Permissions) Dir.CreateDirError!void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = dir;
     _ = sub_path;
-    _ = mode;
+    _ = permissions;
     @panic("TODO");
 }
-fn dirMakePath(userdata: ?*anyopaque, dir: Dir, sub_path: []const u8, mode: Dir.Mode) Dir.MakeError!void {
+
+fn dirCreateDirPath(
+    userdata: ?*anyopaque,
+    dir: Dir,
+    sub_path: []const u8,
+    permissions: Dir.Permissions,
+) Dir.CreateDirPathError!Dir.CreatePathStatus {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = dir;
     _ = sub_path;
-    _ = mode;
+    _ = permissions;
     @panic("TODO");
 }
-fn dirMakeOpenPath(userdata: ?*anyopaque, dir: Dir, sub_path: []const u8, options: Dir.OpenOptions) Dir.MakeOpenPathError!Dir {
+
+fn dirCreateDirPathOpen(
+    userdata: ?*anyopaque,
+    dir: Dir,
+    sub_path: []const u8,
+    permissions: Dir.Permissions,
+    options: Dir.OpenOptions,
+) Dir.CreateDirPathOpenError!Dir {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = dir;
     _ = sub_path;
+    _ = permissions;
     _ = options;
     @panic("TODO");
 }
+
 fn dirStat(userdata: ?*anyopaque, dir: Dir) Dir.StatError!Dir.Stat {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = dir;
     @panic("TODO");
 }
-fn dirStatPath(userdata: ?*anyopaque, dir: Dir, sub_path: []const u8, options: Dir.StatPathOptions) Dir.StatPathError!File.Stat {
+
+fn dirStatFile(
+    userdata: ?*anyopaque,
+    dir: Dir,
+    sub_path: []const u8,
+    options: Dir.StatFileOptions,
+) Dir.StatFileError!File.Stat {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = dir;
@@ -1184,10 +901,10 @@ fn dirOpenDir(userdata: ?*anyopaque, dir: Dir, sub_path: []const u8, options: Di
     _ = options;
     @panic("TODO");
 }
-fn dirClose(userdata: ?*anyopaque, dir: Dir) void {
+fn dirClose(userdata: ?*anyopaque, dirs: []const Dir) void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
-    _ = dir;
+    _ = dirs;
     @panic("TODO");
 }
 fn fileStat(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
@@ -1196,35 +913,57 @@ fn fileStat(userdata: ?*anyopaque, file: File) File.StatError!File.Stat {
     _ = file;
     @panic("TODO");
 }
-fn fileClose(userdata: ?*anyopaque, file: File) void {
+
+fn fileClose(userdata: ?*anyopaque, files: []const File) void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
-    _ = file;
+    _ = files;
     @panic("TODO");
 }
-fn fileWriteStreaming(userdata: ?*anyopaque, file: File, buffer: [][]const u8) File.WriteStreamingError!usize {
+
+fn fileWriteStreaming(
+    userdata: ?*anyopaque,
+    file: File,
+    header: []const u8,
+    data: []const []const u8,
+    splat: usize,
+) File.Writer.Error!usize {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = file;
-    _ = buffer;
+    _ = header;
+    _ = data;
+    _ = splat;
     @panic("TODO");
 }
-fn fileWritePositional(userdata: ?*anyopaque, file: File, buffer: [][]const u8, offset: u64) File.WritePositionalError!usize {
+
+fn fileWritePositional(
+    userdata: ?*anyopaque,
+    file: File,
+    header: []const u8,
+    data: []const []const u8,
+    splat: usize,
+    offset: u64,
+) File.WritePositionalError!usize {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = file;
-    _ = buffer;
+    _ = header;
+    _ = data;
+    _ = splat;
     _ = offset;
     @panic("TODO");
 }
-fn fileReadStreaming(userdata: ?*anyopaque, file: File, data: [][]u8) File.Reader.Error!usize {
+
+fn fileReadStreaming(userdata: ?*anyopaque, file: File, data: []const []u8) File.Reader.Error!usize {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = file;
     _ = data;
     @panic("TODO");
 }
-fn fileReadPositional(userdata: ?*anyopaque, file: File, data: [][]u8, offset: u64) File.ReadPositionalError!usize {
+
+fn fileReadPositional(userdata: ?*anyopaque, file: File, data: []const []u8, offset: u64) File.ReadPositionalError!usize {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = file;
@@ -1246,12 +985,6 @@ fn fileSeekTo(userdata: ?*anyopaque, file: File, absolute_offset: u64) File.Seek
     _ = absolute_offset;
     @panic("TODO");
 }
-fn openSelfExe(userdata: ?*anyopaque, file: File.OpenFlags) File.OpenSelfExeError!File {
-    const k: *Kqueue = @ptrCast(@alignCast(userdata));
-    _ = k;
-    _ = file;
-    @panic("TODO");
-}
 
 fn now(userdata: ?*anyopaque, clock: Io.Clock) Io.Clock.Error!Io.Timestamp {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
@@ -1268,19 +1001,20 @@ fn sleep(userdata: ?*anyopaque, timeout: Io.Timeout) Io.SleepError!void {
 
 fn netListenIp(
     userdata: ?*anyopaque,
-    address: net.IpAddress,
+    address: *const net.IpAddress,
     options: net.IpAddress.ListenOptions,
-) net.IpAddress.ListenError!net.Server {
+) net.IpAddress.ListenError!net.Socket {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = address;
     _ = options;
     @panic("TODO");
 }
-fn netAccept(userdata: ?*anyopaque, server: net.Socket.Handle) net.Server.AcceptError!net.Stream {
+fn netAccept(userdata: ?*anyopaque, server: net.Socket.Handle, options: net.Server.AcceptOptions) net.Server.AcceptError!net.Socket {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = server;
+    _ = options;
     @panic("TODO");
 }
 fn netBindIp(
@@ -1291,17 +1025,15 @@ fn netBindIp(
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     const family = Io.Threaded.posixAddressFamily(address);
     const socket_fd = try openSocketPosix(k, family, options);
-    errdefer std.posix.close(socket_fd);
+    errdefer closeFd(socket_fd);
     var storage: Io.Threaded.PosixAddress = undefined;
     var addr_len = Io.Threaded.addressToPosix(address, &storage);
     try posixBind(k, socket_fd, &storage.any, addr_len);
+    if (options.allow_broadcast) try setSocketOption(k, socket_fd, posix.SOL.SOCKET, posix.SO.BROADCAST, 1);
     try posixGetSockName(k, socket_fd, &storage.any, &addr_len);
-    return .{
-        .handle = socket_fd,
-        .address = Io.Threaded.addressFromPosix(&storage),
-    };
+    return .{ .handle = socket_fd, .address = Io.Threaded.addressFromPosix(&storage) };
 }
-fn netConnectIp(userdata: ?*anyopaque, address: *const net.IpAddress, options: net.IpAddress.ConnectOptions) net.IpAddress.ConnectError!net.Stream {
+fn netConnectIp(userdata: ?*anyopaque, address: *const net.IpAddress, options: net.IpAddress.ConnectOptions) net.IpAddress.ConnectError!net.Socket {
     if (options.timeout != .none) @panic("TODO");
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     const family = Io.Threaded.posixAddressFamily(address);
@@ -1309,15 +1041,12 @@ fn netConnectIp(userdata: ?*anyopaque, address: *const net.IpAddress, options: n
         .mode = options.mode,
         .protocol = options.protocol,
     });
-    errdefer posix.close(socket_fd);
+    errdefer closeFd(socket_fd);
     var storage: Io.Threaded.PosixAddress = undefined;
     var addr_len = Io.Threaded.addressToPosix(address, &storage);
     try posixConnect(k, socket_fd, &storage.any, addr_len);
     try posixGetSockName(k, socket_fd, &storage.any, &addr_len);
-    return .{ .socket = .{
-        .handle = socket_fd,
-        .address = Io.Threaded.addressFromPosix(&storage),
-    } };
+    return .{ .handle = socket_fd, .address = Io.Threaded.addressFromPosix(&storage) };
 }
 
 fn posixConnect(k: *Kqueue, socket_fd: posix.socket_t, addr: *const posix.sockaddr, addr_len: posix.socklen_t) !void {
@@ -1517,7 +1246,8 @@ fn netRead(userdata: ?*anyopaque, fd: net.Socket.Handle, data: [][]u8) net.Strea
                             .udata = @intFromPtr(fiber),
                         },
                     };
-                    assert(0 == (posix.kevent(thread.kq_fd, &changes, &.{}, null) catch |err| {
+                    assert(0 == (kevent(thread.kq_fd, &changes, &.{}, null) catch |err| {
+                        // TODO handle EINTR for cancellation purposes
                         @panic(@errorName(err)); // TODO
                     }));
                 }
@@ -1549,12 +1279,22 @@ fn netWrite(userdata: ?*anyopaque, dest: net.Socket.Handle, header: []const u8, 
     _ = splat;
     @panic("TODO");
 }
-fn netClose(userdata: ?*anyopaque, handle: net.Socket.Handle) void {
+
+fn netClose(userdata: ?*anyopaque, handles: []const net.Socket.Handle) void {
+    const k: *Kqueue = @ptrCast(@alignCast(userdata));
+    _ = k;
+    _ = handles;
+    @panic("TODO");
+}
+
+fn netShutdown(userdata: ?*anyopaque, handle: net.Socket.Handle, how: net.ShutdownHow) net.ShutdownError!void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = handle;
+    _ = how;
     @panic("TODO");
 }
+
 fn netInterfaceNameResolve(
     userdata: ?*anyopaque,
     name: *const net.Interface.Name,
@@ -1564,22 +1304,24 @@ fn netInterfaceNameResolve(
     _ = name;
     @panic("TODO");
 }
+
 fn netInterfaceName(userdata: ?*anyopaque, interface: net.Interface) net.Interface.NameError!net.Interface.Name {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = interface;
     @panic("TODO");
 }
+
 fn netLookup(
     userdata: ?*anyopaque,
     host_name: net.HostName,
-    result: *Io.Queue(net.HostName.LookupResult),
+    resolved: *Io.Queue(net.HostName.LookupResult),
     options: net.HostName.LookupOptions,
-) void {
+) net.HostName.LookupError!void {
     const k: *Kqueue = @ptrCast(@alignCast(userdata));
     _ = k;
     _ = host_name;
-    _ = result;
+    _ = resolved;
     _ = options;
     @panic("TODO");
 }
@@ -1600,8 +1342,7 @@ fn openSocketPosix(
     Unexpected,
     Canceled,
 }!posix.socket_t {
-    const mode = Io.Threaded.posixSocketMode(options.mode);
-    const protocol = Io.Threaded.posixProtocol(options.protocol);
+    const mode, const protocol = try posixSocketModeProtocol(family, options.mode, options.protocol);
     const socket_fd = while (true) {
         try k.checkCancel();
         const flags: u32 = mode | if (Io.Threaded.socket_flags_unsupported) 0 else posix.SOCK.CLOEXEC;
@@ -1609,7 +1350,7 @@ fn openSocketPosix(
         switch (posix.errno(socket_rc)) {
             .SUCCESS => {
                 const fd: posix.fd_t = @intCast(socket_rc);
-                errdefer posix.close(fd);
+                errdefer closeFd(fd);
                 if (Io.Threaded.socket_flags_unsupported) {
                     while (true) {
                         try k.checkCancel();
@@ -1658,7 +1399,7 @@ fn openSocketPosix(
             else => |err| return posix.unexpectedErrno(err),
         }
     };
-    errdefer posix.close(socket_fd);
+    errdefer closeFd(socket_fd);
 
     if (options.ip6_only) {
         if (posix.IPV6 == void) return error.OptionUnsupported;
@@ -1734,10 +1475,46 @@ fn checkCancel(k: *Kqueue) error{Canceled}!void {
     if (cancelRequested(k)) return error.Canceled;
 }
 
-const Condition = struct {
-    tail: *Fiber,
-    event: union(enum) {
-        queued,
-        wake: Io.Condition.Wake,
-    },
+pub const KEventError = error{
+    /// The process does not have permission to register a filter.
+    AccessDenied,
+    /// The event could not be found to be modified or deleted.
+    EventNotFound,
+    /// No memory was available to register the event.
+    SystemResources,
+    /// The specified process to attach to does not exist.
+    ProcessNotFound,
+    /// changelist or eventlist had too many items on it.
+    /// TODO remove this possibility
+    Overflow,
 };
+
+pub fn kevent(
+    kq: i32,
+    changelist: []const posix.Kevent,
+    eventlist: []posix.Kevent,
+    timeout: ?*const posix.timespec,
+) KEventError!usize {
+    while (true) {
+        const rc = posix.system.kevent(
+            kq,
+            changelist.ptr,
+            std.math.cast(c_int, changelist.len) orelse return error.Overflow,
+            eventlist.ptr,
+            std.math.cast(c_int, eventlist.len) orelse return error.Overflow,
+            timeout,
+        );
+        switch (posix.errno(rc)) {
+            .SUCCESS => return @intCast(rc),
+            .ACCES => return error.AccessDenied,
+            .FAULT => unreachable, // TODO use error.Unexpected for these
+            .BADF => unreachable, // Always a race condition.
+            .INTR => continue, // TODO handle cancelation
+            .INVAL => unreachable,
+            .NOENT => return error.EventNotFound,
+            .NOMEM => return error.SystemResources,
+            .SRCH => return error.ProcessNotFound,
+            else => unreachable,
+        }
+    }
+}

@@ -5,8 +5,9 @@
 
 ## What this is
 
-`aig` is a pinned fork of the Zig compiler (ziglang/zig, 0.16.0, master
-@ 738d2be9) maintained by B&B / ratukidultech for the Kidul stack:
+`aig` is a pinned fork of the Zig compiler (official **0.16.0 release
+source**, `ziglang.org/download/0.16.0/zig-0.16.0.tar.xz`) maintained by
+B&B / ratukidultech for the Kidul stack:
 KidulWM, kbrain, ksignals, kfiles, kbrowser, knetd, and every satellite
 that follows.
 
@@ -33,8 +34,10 @@ always will be in the 0.x series.
   `patches/SERIES`. Never edited in-place without a patch file.
 - Our additions live in the `a/` stdlib namespace (`a.fs`, `a.img`,
   ...). Import via `const a = @import("a");`.
-- Pin: ziglang/zig 0.16.0, master @ 738d2be9 ("README: migrated to
-  codeberg"). Full history retained.
+- Pin: zig 0.16.0 RELEASE source tarball. Git history from ziglang/zig
+  master is retained for archaeology, but the aig working base is the
+  release tree. See BUILD-AIG.md for the bootstrap law (host zig seeds
+  once, then aig builds aig).
 
 ## Layout
 

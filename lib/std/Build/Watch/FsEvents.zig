@@ -34,14 +34,16 @@ watch_paths: std.StringArrayHashMapUnmanaged([]const *std.Build.Step),
 
 /// The semaphore we use to block the thread calling `wait` until the callback determines a relevant
 /// event has occurred. This is retained across `wait` calls for simplicity and efficiency.
-waiting_semaphore: dispatch_semaphore_t,
+waiting_semaphore: dispatch.semaphore_t,
 /// This dispatch queue is created by us and executes serially. It exists exclusively to trigger the
 /// callbacks of the FSEventStream we create. This is not in use outside of `wait`, but is retained
 /// across `wait` calls for simplicity and efficiency.
-dispatch_queue: dispatch_queue_t,
+dispatch_queue: dispatch.queue_t,
 /// In theory, this field avoids race conditions. In practice, it is essentially unused at the time
 /// of writing. See the comment at the start of `wait` for details.
 since_event: FSEventStreamEventId,
+
+cwd_path: []const u8,
 
 /// All of the symbols we pull from the `dlopen`ed CoreServices framework. If any of these symbols
 /// is not present, `init` will close the framework and return an error.
@@ -55,7 +57,7 @@ const ResolvedSymbols = struct {
         latency: CFTimeInterval,
         flags: FSEventStreamCreateFlags,
     ) callconv(.c) FSEventStreamRef,
-    FSEventStreamSetDispatchQueue: *const fn (stream: FSEventStreamRef, queue: dispatch_queue_t) callconv(.c) void,
+    FSEventStreamSetDispatchQueue: *const fn (stream: FSEventStreamRef, queue: dispatch.queue_t) callconv(.c) void,
     FSEventStreamStart: *const fn (stream: FSEventStreamRef) callconv(.c) bool,
     FSEventStreamStop: *const fn (stream: FSEventStreamRef) callconv(.c) void,
     FSEventStreamInvalidate: *const fn (stream: FSEventStreamRef) callconv(.c) void,
@@ -78,7 +80,7 @@ const ResolvedSymbols = struct {
     kCFAllocatorUseContext: *const CFAllocatorRef,
 };
 
-pub fn init() error{ OpenFrameworkFailed, MissingCoreServicesSymbol }!FsEvents {
+pub fn init(cwd_path: []const u8) error{ OpenFrameworkFailed, MissingCoreServicesSymbol, SystemResources }!FsEvents {
     var core_services = std.DynLib.open("/System/Library/Frameworks/CoreServices.framework/CoreServices") catch
         return error.OpenFrameworkFailed;
     errdefer core_services.close();
@@ -94,18 +96,19 @@ pub fn init() error{ OpenFrameworkFailed, MissingCoreServicesSymbol }!FsEvents {
         .paths_arena = .{},
         .watch_roots = &.{},
         .watch_paths = .empty,
-        .waiting_semaphore = dispatch_semaphore_create(0),
-        .dispatch_queue = dispatch_queue_create("zig-watch", .SERIAL),
+        .waiting_semaphore = dispatch.semaphore_create(0) orelse return error.SystemResources,
+        .dispatch_queue = dispatch.queue_create("zig-watch", .SERIAL()) orelse return error.SystemResources,
         // Not `.since_now`, because this means we can init `FsEvents` *before* we do work in order
         // to notice any changes which happened during said work.
         .since_event = resolved_symbols.FSEventsGetCurrentEventId(),
+        .cwd_path = cwd_path,
     };
 }
 
-pub fn deinit(fse: *FsEvents, gpa: Allocator) void {
-    dispatch_release(fse.waiting_semaphore);
-    dispatch_release(fse.dispatch_queue);
-    fse.core_services.close();
+pub fn deinit(fse: *FsEvents, gpa: Allocator, io: Io) void {
+    fse.waiting_semaphore.as_object().release();
+    fse.dispatch_queue.as_object().release();
+    fse.core_services.close(io);
 
     gpa.free(fse.watch_roots);
     fse.watch_paths.deinit(gpa);
@@ -120,9 +123,6 @@ pub fn setPaths(fse: *FsEvents, gpa: Allocator, steps: []const *std.Build.Step) 
     defer fse.paths_arena = paths_arena_instance.state;
     const paths_arena = paths_arena_instance.allocator();
 
-    const cwd_path = try std.process.getCwdAlloc(gpa);
-    defer gpa.free(cwd_path);
-
     var need_dirs: std.StringArrayHashMapUnmanaged(void) = .empty;
     defer need_dirs.deinit(gpa);
 
@@ -131,7 +131,9 @@ pub fn setPaths(fse: *FsEvents, gpa: Allocator, steps: []const *std.Build.Step) 
     // We take `step` by pointer for a slight memory optimization in a moment.
     for (steps) |*step| {
         for (step.*.inputs.table.keys(), step.*.inputs.table.values()) |path, *files| {
-            const resolved_dir = try std.fs.path.resolvePosix(paths_arena, &.{ cwd_path, path.root_dir.path orelse ".", path.sub_path });
+            const resolved_dir = try std.fs.path.resolvePosix(paths_arena, &.{
+                fse.cwd_path, path.root_dir.path orelse ".", path.sub_path,
+            });
             try need_dirs.put(gpa, resolved_dir, {});
             for (files.items) |file_name| {
                 const watch_path = if (std.mem.eql(u8, file_name, "."))
@@ -273,9 +275,9 @@ pub fn wait(fse: *FsEvents, gpa: Allocator, timeout_ns: ?u64) error{ OutOfMemory
     defer rs.FSEventStreamInvalidate(event_stream);
     if (!rs.FSEventStreamStart(event_stream)) return error.StartFailed;
     defer rs.FSEventStreamStop(event_stream);
-    const result = dispatch_semaphore_wait(fse.waiting_semaphore, timeout: {
-        const ns = timeout_ns orelse break :timeout .forever;
-        break :timeout dispatch_time(.now, @intCast(ns));
+    const result = fse.waiting_semaphore.wait(timeout: {
+        const ns = timeout_ns orelse break :timeout .FOREVER;
+        break :timeout .time(.NOW, @intCast(ns));
     });
     return switch (result) {
         0 => .dirty,
@@ -347,13 +349,17 @@ fn eventCallback(
             false => {
                 if (fse.watch_paths.get(event_path)) |steps| {
                     assert(steps.len > 0);
-                    for (steps) |s| dirtyStep(s, gpa, &any_dirty);
+                    for (steps) |s| {
+                        if (s.invalidateResult(gpa)) any_dirty = true;
+                    }
                 }
                 if (std.fs.path.dirname(event_path)) |event_dirname| {
                     // Modifying '/foo/bar' triggers the watch on '/foo'.
                     if (fse.watch_paths.get(event_dirname)) |steps| {
                         assert(steps.len > 0);
-                        for (steps) |s| dirtyStep(s, gpa, &any_dirty);
+                        for (steps) |s| {
+                            if (s.invalidateResult(gpa)) any_dirty = true;
+                        }
                     }
                 }
             },
@@ -366,7 +372,9 @@ fn eventCallback(
                 const changed_path = std.fs.path.dirname(event_path) orelse event_path;
                 for (fse.watch_paths.keys(), fse.watch_paths.values()) |watching_path, steps| {
                     if (dirStartsWith(watching_path, changed_path)) {
-                        for (steps) |s| dirtyStep(s, gpa, &any_dirty);
+                        for (steps) |s| {
+                            if (s.invalidateResult(gpa)) any_dirty = true;
+                        }
                     }
                 }
             },
@@ -374,13 +382,8 @@ fn eventCallback(
     }
     if (any_dirty) {
         fse.since_event = rs.FSEventStreamGetLatestEventId(stream);
-        _ = dispatch_semaphore_signal(fse.waiting_semaphore);
+        _ = fse.waiting_semaphore.signal();
     }
-}
-fn dirtyStep(s: *std.Build.Step, gpa: Allocator, any_dirty: *bool) void {
-    if (s.state == .precheck_done) return;
-    s.recursiveReset(gpa);
-    any_dirty.* = true;
 }
 fn dirStartsWith(path: []const u8, prefix: []const u8) bool {
     if (std.mem.eql(u8, path, prefix)) return true;
@@ -388,25 +391,6 @@ fn dirStartsWith(path: []const u8, prefix: []const u8) bool {
     if (path[prefix.len] != '/') return false; // `path` is `/foo/barx`, `prefix` is `/foo/bar`
     return true; // `path` is `/foo/bar/...`, `prefix` is `/foo/bar`
 }
-
-const dispatch_time_t = enum(u64) {
-    now = 0,
-    forever = std.math.maxInt(u64),
-    _,
-};
-extern fn dispatch_time(base: dispatch_time_t, delta_ns: i64) dispatch_time_t;
-
-const dispatch_semaphore_t = *opaque {};
-extern fn dispatch_semaphore_create(value: isize) dispatch_semaphore_t;
-extern fn dispatch_semaphore_wait(dsema: dispatch_semaphore_t, timeout: dispatch_time_t) isize;
-extern fn dispatch_semaphore_signal(dsema: dispatch_semaphore_t) isize;
-
-const dispatch_queue_t = *opaque {};
-const dispatch_queue_attr_t = ?*opaque {
-    const SERIAL: dispatch_queue_attr_t = null;
-};
-extern fn dispatch_queue_create(label: [*:0]const u8, attr: dispatch_queue_attr_t) dispatch_queue_t;
-extern fn dispatch_release(object: *anyopaque) void;
 
 const CFAllocatorRef = ?*const opaque {};
 const CFArrayRef = *const opaque {};
@@ -486,7 +470,9 @@ const FSEventStreamEventFlags = packed struct(u32) {
     _: u24 = 0,
 };
 
+const dispatch = std.c.dispatch;
 const std = @import("std");
+const Io = std.Io;
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
 const watch_log = std.log.scoped(.watch);

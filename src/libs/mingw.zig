@@ -1,7 +1,8 @@
 const std = @import("std");
+const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const mem = std.mem;
-const path = std.fs.path;
+const path = std.Io.Dir.path;
 const assert = std.debug.assert;
 const log = std.log.scoped(.mingw);
 
@@ -55,6 +56,7 @@ pub fn buildCrtFile(comp: *Compilation, crt_file: CrtFile, prog_node: std.Progre
                 },
             };
             return comp.build_crt_file("crt2", .Obj, .@"mingw-w64 crt2.o", prog_node, &files, .{
+                .function_sections = false, // https://codeberg.org/ziglang/zig/issues/30702
                 .unwind_tables = unwind_tables,
             });
         },
@@ -113,36 +115,8 @@ pub fn buildCrtFile(comp: *Compilation, crt_file: CrtFile, prog_node: std.Progre
                             });
                         }
                     }
-                } else if (target.cpu.arch == .thumb) {
+                } else if (target.cpu.arch == .thumb or target.cpu.arch == .aarch64) {
                     for (mingw32_arm_src) |dep| {
-                        try c_source_files.append(.{
-                            .src_path = try comp.dirs.zig_lib.join(arena, &.{
-                                "libc", "mingw", dep,
-                            }),
-                            .extra_flags = crt_args.items,
-                            .owner = undefined,
-                        });
-                    }
-                    for (mingw32_arm32_src) |dep| {
-                        try c_source_files.append(.{
-                            .src_path = try comp.dirs.zig_lib.join(arena, &.{
-                                "libc", "mingw", dep,
-                            }),
-                            .extra_flags = crt_args.items,
-                            .owner = undefined,
-                        });
-                    }
-                } else if (target.cpu.arch == .aarch64) {
-                    for (mingw32_arm_src) |dep| {
-                        try c_source_files.append(.{
-                            .src_path = try comp.dirs.zig_lib.join(arena, &.{
-                                "libc", "mingw", dep,
-                            }),
-                            .extra_flags = crt_args.items,
-                            .owner = undefined,
-                        });
-                    }
-                    for (mingw32_arm64_src) |dep| {
                         try c_source_files.append(.{
                             .src_path = try comp.dirs.zig_lib.join(arena, &.{
                                 "libc", "mingw", dep,
@@ -241,7 +215,7 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
     defer arena_allocator.deinit();
     const arena = arena_allocator.allocator();
 
-    const def_file_path = findDef(arena, comp.getTarget(), comp.dirs.zig_lib, lib_name) catch |err| switch (err) {
+    const def_file_path = findDef(arena, io, comp.getTarget(), comp.dirs.zig_lib, lib_name) catch |err| switch (err) {
         error.FileNotFound => {
             log.debug("no {s}.def file available to make a DLL import {s}.lib", .{ lib_name, lib_name });
             // In this case we will end up putting foo.lib onto the linker line and letting the linker
@@ -257,12 +231,13 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
     var cache: Cache = .{
         .gpa = gpa,
         .io = io,
-        .manifest_dir = try comp.dirs.global_cache.handle.makeOpenPath("h", .{}),
+        .manifest_dir = try comp.dirs.global_cache.handle.createDirPathOpen(io, "h", .{}),
+        .cwd = comp.dirs.cwd,
     };
-    cache.addPrefix(.{ .path = null, .handle = std.fs.cwd() });
+    cache.addPrefix(.{ .path = null, .handle = Io.Dir.cwd() });
     cache.addPrefix(comp.dirs.zig_lib);
     cache.addPrefix(comp.dirs.global_cache);
-    defer cache.manifest_dir.close();
+    defer cache.manifest_dir.close(io);
 
     cache.hash.addBytes(build_options.version);
     cache.hash.addOptionalBytes(comp.dirs.zig_lib.path);
@@ -281,8 +256,8 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
         const sub_path = try std.fs.path.join(gpa, &.{ "o", &digest, final_lib_basename });
         errdefer gpa.free(sub_path);
 
-        comp.mutex.lock();
-        defer comp.mutex.unlock();
+        comp.mutex.lockUncancelable(io);
+        defer comp.mutex.unlock(io);
         try comp.crt_files.ensureUnusedCapacity(gpa, 1);
         comp.crt_files.putAssumeCapacityNoClobber(final_lib_basename, .{
             .full_object_path = .{
@@ -296,26 +271,38 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
 
     const digest = man.final();
     const o_sub_path = try std.fs.path.join(arena, &[_][]const u8{ "o", &digest });
-    var o_dir = try comp.dirs.global_cache.handle.makeOpenPath(o_sub_path, .{});
-    defer o_dir.close();
+    var o_dir = try comp.dirs.global_cache.handle.createDirPathOpen(io, o_sub_path, .{});
+    defer o_dir.close(io);
 
     const aro = @import("aro");
     var diagnostics: aro.Diagnostics = .{
         .output = .{ .to_list = .{ .arena = .init(gpa) } },
     };
     defer diagnostics.deinit();
-    var aro_comp = aro.Compilation.init(gpa, arena, io, &diagnostics, std.fs.cwd());
+    var aro_comp = try aro.Compilation.init(.{
+        .gpa = gpa,
+        .arena = arena,
+        .io = io,
+        .diagnostics = &diagnostics,
+        .environ_map = null,
+    });
     defer aro_comp.deinit();
 
     aro_comp.target = .fromZigTarget(target.*);
 
     const include_dir = try comp.dirs.zig_lib.join(arena, &.{ "libc", "mingw", "def-include" });
 
-    if (comp.verbose_cc) print: {
-        var stderr, _ = std.debug.lockStderrWriter(&.{});
-        defer std.debug.unlockStderrWriter();
-        nosuspend stderr.print("def file: {s}\n", .{def_file_path}) catch break :print;
-        nosuspend stderr.print("include dir: {s}\n", .{include_dir}) catch break :print;
+    if (comp.verbose_cc) {
+        var buffer: [256]u8 = undefined;
+        const stderr = try io.lockStderr(&buffer, null);
+        defer io.unlockStderr();
+        const w = &stderr.file_writer.interface;
+        w.print("def file: {s}\n", .{def_file_path}) catch |err| switch (err) {
+            error.WriteFailed => return stderr.file_writer.err.?,
+        };
+        w.print("include dir: {s}\n", .{include_dir}) catch |err| switch (err) {
+            error.WriteFailed => return stderr.file_writer.err.?,
+        };
     }
 
     try aro_comp.search_path.append(gpa, .{ .path = include_dir, .kind = .normal });
@@ -323,7 +310,7 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
     const builtin_macros = try aro_comp.generateBuiltinMacros(.include_system_defines);
     const def_file_source = try aro_comp.addSourceFromPath(def_file_path);
 
-    var pp = aro.Preprocessor.init(&aro_comp, .{ .provided = 0 });
+    var pp = try aro.Preprocessor.init(&aro_comp, .{ .base_file = .unused });
     defer pp.deinit();
     pp.linemarkers = .none;
     pp.preserve_whitespace = true;
@@ -332,18 +319,21 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
 
     if (aro_comp.diagnostics.output.to_list.messages.items.len != 0) {
         var buffer: [64]u8 = undefined;
-        const w, const ttyconf = std.debug.lockStderrWriter(&buffer);
-        defer std.debug.unlockStderrWriter();
+        const stderr = try io.lockStderr(&buffer, null);
+        defer io.unlockStderr();
         for (aro_comp.diagnostics.output.to_list.messages.items) |msg| {
             if (msg.kind == .@"fatal error" or msg.kind == .@"error") {
-                msg.write(w, ttyconf, true) catch {};
+                msg.write(stderr.terminal(), true) catch |err| switch (err) {
+                    error.WriteFailed => return stderr.file_writer.err.?,
+                    error.Canceled, error.Unexpected => |e| return e,
+                };
                 return error.AroPreprocessorFailed;
             }
         }
     }
 
     const members = members: {
-        var aw: std.Io.Writer.Allocating = .init(gpa);
+        var aw: Io.Writer.Allocating = .init(gpa);
         errdefer aw.deinit();
         try pp.prettyPrintTokens(&aw.writer, .result_only);
 
@@ -356,8 +346,9 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
             error.OutOfMemory => |e| return e,
             error.ParseError => {
                 var buffer: [64]u8 = undefined;
-                const w, _ = std.debug.lockStderrWriter(&buffer);
-                defer std.debug.unlockStderrWriter();
+                const stderr = try io.lockStderr(&buffer, null);
+                defer io.unlockStderr();
+                const w = &stderr.file_writer.interface;
                 try w.writeAll("error: ");
                 try def_diagnostics.writeMsg(w, input);
                 try w.writeByte('\n');
@@ -376,10 +367,10 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
     errdefer gpa.free(lib_final_path);
 
     {
-        const lib_final_file = try o_dir.createFile(final_lib_basename, .{ .truncate = true });
-        defer lib_final_file.close();
+        const lib_final_file = try o_dir.createFile(io, final_lib_basename, .{ .truncate = true });
+        defer lib_final_file.close(io);
         var buffer: [1024]u8 = undefined;
-        var file_writer = lib_final_file.writer(&buffer);
+        var file_writer = lib_final_file.writer(io, &buffer);
         try implib.writeCoffArchive(gpa, &file_writer.interface, members);
         try file_writer.interface.flush();
     }
@@ -388,8 +379,8 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
         log.warn("failed to write cache manifest for DLL import {s}.lib: {s}", .{ lib_name, @errorName(err) });
     };
 
-    comp.mutex.lock();
-    defer comp.mutex.unlock();
+    comp.mutex.lockUncancelable(io);
+    defer comp.mutex.unlock(io);
     try comp.crt_files.putNoClobber(gpa, final_lib_basename, .{
         .full_object_path = .{
             .root_dir = comp.dirs.global_cache,
@@ -401,11 +392,12 @@ pub fn buildImportLib(comp: *Compilation, lib_name: []const u8) !void {
 
 pub fn libExists(
     allocator: Allocator,
+    io: Io,
     target: *const std.Target,
     zig_lib_directory: Cache.Directory,
     lib_name: []const u8,
 ) !bool {
-    const s = findDef(allocator, target, zig_lib_directory, lib_name) catch |err| switch (err) {
+    const s = findDef(allocator, io, target, zig_lib_directory, lib_name) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => |e| return e,
     };
@@ -417,6 +409,7 @@ pub fn libExists(
 /// see if a .def file exists.
 fn findDef(
     allocator: Allocator,
+    io: Io,
     target: *const std.Target,
     zig_lib_directory: Cache.Directory,
     lib_name: []const u8,
@@ -442,7 +435,7 @@ fn findDef(
         } else {
             try override_path.print(fmt_path, .{ lib_path, lib_name });
         }
-        if (std.fs.cwd().access(override_path.items, .{})) |_| {
+        if (Io.Dir.cwd().access(io, override_path.items, .{})) |_| {
             return override_path.toOwnedSlice();
         } else |err| switch (err) {
             error.FileNotFound => {},
@@ -459,7 +452,7 @@ fn findDef(
         } else {
             try override_path.print(fmt_path, .{lib_name});
         }
-        if (std.fs.cwd().access(override_path.items, .{})) |_| {
+        if (Io.Dir.cwd().access(io, override_path.items, .{})) |_| {
             return override_path.toOwnedSlice();
         } else |err| switch (err) {
             error.FileNotFound => {},
@@ -476,7 +469,7 @@ fn findDef(
         } else {
             try override_path.print(fmt_path, .{lib_name});
         }
-        if (std.fs.cwd().access(override_path.items, .{})) |_| {
+        if (Io.Dir.cwd().access(io, override_path.items, .{})) |_| {
             return override_path.toOwnedSlice();
         } else |err| switch (err) {
             error.FileNotFound => {},
@@ -522,57 +515,6 @@ const mingw32_generic_src = [_][]const u8{
     // mingwex
     "cfguard" ++ path.sep_str ++ "mingw_cfguard_support.c",
     "complex" ++ path.sep_str ++ "_cabs.c",
-    "complex" ++ path.sep_str ++ "cabs.c",
-    "complex" ++ path.sep_str ++ "cabsf.c",
-    "complex" ++ path.sep_str ++ "cabsl.c",
-    "complex" ++ path.sep_str ++ "cacos.c",
-    "complex" ++ path.sep_str ++ "cacosf.c",
-    "complex" ++ path.sep_str ++ "cacosl.c",
-    "complex" ++ path.sep_str ++ "carg.c",
-    "complex" ++ path.sep_str ++ "cargf.c",
-    "complex" ++ path.sep_str ++ "cargl.c",
-    "complex" ++ path.sep_str ++ "casin.c",
-    "complex" ++ path.sep_str ++ "casinf.c",
-    "complex" ++ path.sep_str ++ "casinl.c",
-    "complex" ++ path.sep_str ++ "catan.c",
-    "complex" ++ path.sep_str ++ "catanf.c",
-    "complex" ++ path.sep_str ++ "catanl.c",
-    "complex" ++ path.sep_str ++ "ccos.c",
-    "complex" ++ path.sep_str ++ "ccosf.c",
-    "complex" ++ path.sep_str ++ "ccosl.c",
-    "complex" ++ path.sep_str ++ "cexp.c",
-    "complex" ++ path.sep_str ++ "cexpf.c",
-    "complex" ++ path.sep_str ++ "cexpl.c",
-    "complex" ++ path.sep_str ++ "cimag.c",
-    "complex" ++ path.sep_str ++ "cimagf.c",
-    "complex" ++ path.sep_str ++ "cimagl.c",
-    "complex" ++ path.sep_str ++ "clog.c",
-    "complex" ++ path.sep_str ++ "clog10.c",
-    "complex" ++ path.sep_str ++ "clog10f.c",
-    "complex" ++ path.sep_str ++ "clog10l.c",
-    "complex" ++ path.sep_str ++ "clogf.c",
-    "complex" ++ path.sep_str ++ "clogl.c",
-    "complex" ++ path.sep_str ++ "conj.c",
-    "complex" ++ path.sep_str ++ "conjf.c",
-    "complex" ++ path.sep_str ++ "conjl.c",
-    "complex" ++ path.sep_str ++ "cpow.c",
-    "complex" ++ path.sep_str ++ "cpowf.c",
-    "complex" ++ path.sep_str ++ "cpowl.c",
-    "complex" ++ path.sep_str ++ "cproj.c",
-    "complex" ++ path.sep_str ++ "cprojf.c",
-    "complex" ++ path.sep_str ++ "cprojl.c",
-    "complex" ++ path.sep_str ++ "creal.c",
-    "complex" ++ path.sep_str ++ "crealf.c",
-    "complex" ++ path.sep_str ++ "creall.c",
-    "complex" ++ path.sep_str ++ "csin.c",
-    "complex" ++ path.sep_str ++ "csinf.c",
-    "complex" ++ path.sep_str ++ "csinl.c",
-    "complex" ++ path.sep_str ++ "csqrt.c",
-    "complex" ++ path.sep_str ++ "csqrtf.c",
-    "complex" ++ path.sep_str ++ "csqrtl.c",
-    "complex" ++ path.sep_str ++ "ctan.c",
-    "complex" ++ path.sep_str ++ "ctanf.c",
-    "complex" ++ path.sep_str ++ "ctanl.c",
     "gdtoa" ++ path.sep_str ++ "arithchk.c",
     "gdtoa" ++ path.sep_str ++ "dmisc.c",
     "gdtoa" ++ path.sep_str ++ "dtoa.c",
@@ -595,21 +537,13 @@ const mingw32_generic_src = [_][]const u8{
     "gdtoa" ++ path.sep_str ++ "sum.c",
     "gdtoa" ++ path.sep_str ++ "ulp.c",
     "math" ++ path.sep_str ++ "coshl.c",
-    "math" ++ path.sep_str ++ "fp_consts.c",
-    "math" ++ path.sep_str ++ "fp_constsf.c",
-    "math" ++ path.sep_str ++ "fp_constsl.c",
     "math" ++ path.sep_str ++ "fpclassify.c",
     "math" ++ path.sep_str ++ "fpclassifyf.c",
     "math" ++ path.sep_str ++ "fpclassifyl.c",
-    "math" ++ path.sep_str ++ "frexpf.c",
-    "math" ++ path.sep_str ++ "frexpl.c",
-    "math" ++ path.sep_str ++ "hypotf.c",
-    "math" ++ path.sep_str ++ "hypotl.c",
     "math" ++ path.sep_str ++ "ldexpf.c",
     "math" ++ path.sep_str ++ "lgamma.c",
     "math" ++ path.sep_str ++ "lgammaf.c",
     "math" ++ path.sep_str ++ "lgammal.c",
-    "math" ++ path.sep_str ++ "modfl.c",
     "math" ++ path.sep_str ++ "powi.c",
     "math" ++ path.sep_str ++ "powif.c",
     "math" ++ path.sep_str ++ "powil.c",
@@ -618,10 +552,8 @@ const mingw32_generic_src = [_][]const u8{
     "math" ++ path.sep_str ++ "signbitl.c",
     "math" ++ path.sep_str ++ "signgam.c",
     "math" ++ path.sep_str ++ "sinhl.c",
-    "math" ++ path.sep_str ++ "sqrtl.c",
     "math" ++ path.sep_str ++ "tanhl.c",
     "misc" ++ path.sep_str ++ "alarm.c",
-    "misc" ++ path.sep_str ++ "btowc.c",
     "misc" ++ path.sep_str ++ "delay-f.c",
     "misc" ++ path.sep_str ++ "delay-n.c",
     "misc" ++ path.sep_str ++ "delayimp.c",
@@ -650,7 +582,6 @@ const mingw32_generic_src = [_][]const u8{
     "misc" ++ path.sep_str ++ "getlogin.c",
     "misc" ++ path.sep_str ++ "getopt.c",
     "misc" ++ path.sep_str ++ "gettimeofday.c",
-    "misc" ++ path.sep_str ++ "mempcpy.c",
     "misc" ++ path.sep_str ++ "mingw-access.c",
     "misc" ++ path.sep_str ++ "mingw-aligned-malloc.c",
     "misc" ++ path.sep_str ++ "mingw_getsp.S",
@@ -663,37 +594,13 @@ const mingw32_generic_src = [_][]const u8{
     "misc" ++ path.sep_str ++ "mingw_wcstold.c",
     "misc" ++ path.sep_str ++ "mkstemp.c",
     "misc" ++ path.sep_str ++ "sleep.c",
-    "misc" ++ path.sep_str ++ "strnlen.c",
     "misc" ++ path.sep_str ++ "strsafe.c",
     "misc" ++ path.sep_str ++ "tdelete.c",
     "misc" ++ path.sep_str ++ "tdestroy.c",
     "misc" ++ path.sep_str ++ "tfind.c",
     "misc" ++ path.sep_str ++ "tsearch.c",
     "misc" ++ path.sep_str ++ "twalk.c",
-    "misc" ++ path.sep_str ++ "wcsnlen.c",
-    "misc" ++ path.sep_str ++ "wcstof.c",
-    "misc" ++ path.sep_str ++ "wcstoimax.c",
-    "misc" ++ path.sep_str ++ "wcstold.c",
-    "misc" ++ path.sep_str ++ "wcstoumax.c",
-    "misc" ++ path.sep_str ++ "wctob.c",
     "misc" ++ path.sep_str ++ "wdirent.c",
-    "misc" ++ path.sep_str ++ "winbs_uint64.c",
-    "misc" ++ path.sep_str ++ "winbs_ulong.c",
-    "misc" ++ path.sep_str ++ "winbs_ushort.c",
-    "misc" ++ path.sep_str ++ "wmemchr.c",
-    "misc" ++ path.sep_str ++ "wmemcmp.c",
-    "misc" ++ path.sep_str ++ "wmemcpy.c",
-    "misc" ++ path.sep_str ++ "wmemmove.c",
-    "misc" ++ path.sep_str ++ "wmempcpy.c",
-    "misc" ++ path.sep_str ++ "wmemset.c",
-    "stdio" ++ path.sep_str ++ "_Exit.c",
-    "stdio" ++ path.sep_str ++ "_findfirst64i32.c",
-    "stdio" ++ path.sep_str ++ "_findnext64i32.c",
-    "stdio" ++ path.sep_str ++ "_fstat64i32.c",
-    "stdio" ++ path.sep_str ++ "_stat64i32.c",
-    "stdio" ++ path.sep_str ++ "_wfindfirst64i32.c",
-    "stdio" ++ path.sep_str ++ "_wfindnext64i32.c",
-    "stdio" ++ path.sep_str ++ "_wstat64i32.c",
     "stdio" ++ path.sep_str ++ "__mingw_fix_stat_path.c",
     "stdio" ++ path.sep_str ++ "__mingw_fix_wstat_path.c",
     "stdio" ++ path.sep_str ++ "asprintf.c",
@@ -740,7 +647,6 @@ const mingw32_generic_src = [_][]const u8{
     "stdio" ++ path.sep_str ++ "mingw_vswscanf.c",
     "stdio" ++ path.sep_str ++ "snprintf.c",
     "stdio" ++ path.sep_str ++ "snwprintf.c",
-    "stdio" ++ path.sep_str ++ "strtok_r.c",
     "stdio" ++ path.sep_str ++ "truncate.c",
     "stdio" ++ path.sep_str ++ "ulltoa.c",
     "stdio" ++ path.sep_str ++ "ulltow.c",
@@ -926,18 +832,32 @@ const mingw32_x86_src = [_][]const u8{
     // mingw32
     "crt" ++ path.sep_str ++ "CRT_fp10.c",
     // mingwex
+    "complex" ++ path.sep_str ++ "cabsl.c",
+    "complex" ++ path.sep_str ++ "cacosl.c",
+    "complex" ++ path.sep_str ++ "cargl.c",
+    "complex" ++ path.sep_str ++ "casinl.c",
+    "complex" ++ path.sep_str ++ "catanl.c",
+    "complex" ++ path.sep_str ++ "ccosl.c",
+    "complex" ++ path.sep_str ++ "cexpl.c",
+    "complex" ++ path.sep_str ++ "cimagl.c",
+    "complex" ++ path.sep_str ++ "clog10l.c",
+    "complex" ++ path.sep_str ++ "clogl.c",
+    "complex" ++ path.sep_str ++ "conjl.c",
+    "complex" ++ path.sep_str ++ "cpowl.c",
+    "complex" ++ path.sep_str ++ "cprojl.c",
+    "complex" ++ path.sep_str ++ "creall.c",
+    "complex" ++ path.sep_str ++ "csinl.c",
+    "complex" ++ path.sep_str ++ "csqrtl.c",
+    "complex" ++ path.sep_str ++ "ctanl.c",
     "math" ++ path.sep_str ++ "cbrtl.c",
     "math" ++ path.sep_str ++ "erfl.c",
     "math" ++ path.sep_str ++ "fdiml.c",
     "math" ++ path.sep_str ++ "fmal.c",
-    "math" ++ path.sep_str ++ "fmaxl.c",
-    "math" ++ path.sep_str ++ "fminl.c",
     "math" ++ path.sep_str ++ "llrintl.c",
     "math" ++ path.sep_str ++ "llroundl.c",
     "math" ++ path.sep_str ++ "lrintl.c",
     "math" ++ path.sep_str ++ "lroundl.c",
     "math" ++ path.sep_str ++ "rintl.c",
-    "math" ++ path.sep_str ++ "roundl.c",
     "math" ++ path.sep_str ++ "tgammal.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "_chgsignl.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "acoshl.c",
@@ -946,19 +866,13 @@ const mingw32_x86_src = [_][]const u8{
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "asinl.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "atan2l.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "atanhl.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "atanl.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "copysignl.S",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "cosl.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "cosl_internal.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "cossinl.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "exp2l.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "expl.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "expm1l.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "fmodl.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "fucom.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "ilogbl.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "internal_logl.S",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "ldexp.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "ldexpl.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "log10l.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "log1pl.S",
@@ -969,12 +883,8 @@ const mingw32_x86_src = [_][]const u8{
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "powl.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "remainderl.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "remquol.S",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "scalbn.S",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "scalbnf.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "scalbnl.S",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "sinl.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "sinl_internal.S",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "tanl.S",
+    "misc" ++ path.sep_str ++ "wcstold.c",
     // ucrtbase
     "math" ++ path.sep_str ++ "nextafterl.c",
     "math" ++ path.sep_str ++ "nexttoward.c",
@@ -983,40 +893,15 @@ const mingw32_x86_src = [_][]const u8{
 
 const mingw32_x86_32_src = [_][]const u8{
     // ucrtbase
-    "math" ++ path.sep_str ++ "coshf.c",
-    "math" ++ path.sep_str ++ "expf.c",
-    "math" ++ path.sep_str ++ "log10f.c",
-    "math" ++ path.sep_str ++ "logf.c",
-    "math" ++ path.sep_str ++ "modff.c",
     "math" ++ path.sep_str ++ "powf.c",
     "math" ++ path.sep_str ++ "sinhf.c",
-    "math" ++ path.sep_str ++ "sqrtf.c",
-    "math" ++ path.sep_str ++ "tanhf.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "acosf.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "asinf.c",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "atan2f.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "atanf.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "fmodf.c",
 };
 
 const mingw32_arm_src = [_][]const u8{
     // mingwex
     "math" ++ path.sep_str ++ "arm-common" ++ path.sep_str ++ "ldexpl.c",
-    "math" ++ path.sep_str ++ "arm-common" ++ path.sep_str ++ "sincosl.c",
-};
-
-const mingw32_arm32_src = [_][]const u8{
-    // mingwex
-    "math" ++ path.sep_str ++ "arm" ++ path.sep_str ++ "s_rint.c",
-    "math" ++ path.sep_str ++ "arm" ++ path.sep_str ++ "s_rintf.c",
-    "math" ++ path.sep_str ++ "arm" ++ path.sep_str ++ "sincos.S",
-};
-
-const mingw32_arm64_src = [_][]const u8{
-    // mingwex
-    "math" ++ path.sep_str ++ "arm64" ++ path.sep_str ++ "rint.c",
-    "math" ++ path.sep_str ++ "arm64" ++ path.sep_str ++ "rintf.c",
-    "math" ++ path.sep_str ++ "arm64" ++ path.sep_str ++ "sincos.S",
 };
 
 const mingw32_winpthreads_src = [_][]const u8{

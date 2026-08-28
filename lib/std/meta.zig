@@ -63,7 +63,7 @@ pub fn alignment(comptime T: type) comptime_int {
             .pointer, .@"fn" => alignment(info.child),
             else => @alignOf(T),
         },
-        .pointer => |info| info.alignment,
+        .pointer => |info| info.alignment orelse @alignOf(info.child),
         else => @alignOf(T),
     };
 }
@@ -315,7 +315,7 @@ test declarationInfo {
         try testing.expect(comptime mem.eql(u8, info.name, "a"));
     }
 }
-pub fn fields(comptime T: type) switch (@typeInfo(T)) {
+pub inline fn fields(comptime T: type) switch (@typeInfo(T)) {
     .@"struct" => []const Type.StructField,
     .@"union" => []const Type.UnionField,
     .@"enum" => []const Type.EnumField,
@@ -482,8 +482,7 @@ pub fn FieldEnum(comptime T: type) type {
 }
 
 fn expectEqualEnum(expected: anytype, actual: @TypeOf(expected)) !void {
-    // TODO: https://github.com/ziglang/zig/issues/7419
-    // testing.expectEqual(@typeInfo(expected).@"enum", @typeInfo(actual).@"enum");
+    try testing.expectEqual(@typeInfo(expected).@"enum", @typeInfo(actual).@"enum");
     try testing.expectEqual(
         @typeInfo(expected).@"enum".tag_type,
         @typeInfo(actual).@"enum".tag_type,
@@ -614,38 +613,6 @@ test activeTag {
     try testing.expect(activeTag(u) == UE.Float);
 }
 
-/// Deprecated: Use @FieldType(U, tag_name)
-const TagPayloadType = TagPayload;
-
-/// Deprecated: Use @FieldType(U, tag_name)
-pub fn TagPayloadByName(comptime U: type, comptime tag_name: []const u8) type {
-    const info = @typeInfo(U).@"union";
-
-    inline for (info.fields) |field_info| {
-        if (comptime mem.eql(u8, field_info.name, tag_name))
-            return field_info.type;
-    }
-
-    @compileError("no field '" ++ tag_name ++ "' in union '" ++ @typeName(U) ++ "'");
-}
-
-/// Deprecated: Use @FieldType(U, @tagName(tag))
-pub fn TagPayload(comptime U: type, comptime tag: Tag(U)) type {
-    return TagPayloadByName(U, @tagName(tag));
-}
-
-test TagPayload {
-    const Event = union(enum) {
-        Moved: struct {
-            from: i32,
-            to: i32,
-        },
-    };
-    const MovedEvent = TagPayload(Event, Event.Moved);
-    const e: Event = .{ .Moved = undefined };
-    try testing.expect(MovedEvent == @TypeOf(e.Moved));
-}
-
 /// Compares two of any type for equality. Containers that do not support comparison
 /// on their own are compared on a field-by-field basis. Pointers are not followed.
 pub fn eql(a: anytype, b: @TypeOf(a)) bool {
@@ -668,22 +635,22 @@ pub fn eql(a: anytype, b: @TypeOf(a)) bool {
             }
         },
         .@"union" => |info| {
-            if (info.tag_type) |UnionTag| {
-                const tag_a: UnionTag = a;
-                const tag_b: UnionTag = b;
-                if (tag_a != tag_b) return false;
+            if (info.layout == .@"packed") return a == b;
+            const UnionTag = info.tag_type orelse
+                @compileError("cannot compare untagged union type " ++ @typeName(T));
 
-                return switch (a) {
-                    inline else => |val, tag| return eql(val, @field(b, @tagName(tag))),
-                };
-            }
+            const tag_a: UnionTag = a;
+            const tag_b: UnionTag = b;
+            if (tag_a != tag_b) return false;
 
-            @compileError("cannot compare untagged union type " ++ @typeName(T));
+            return switch (a) {
+                inline else => |val, tag| return eql(val, @field(b, @tagName(tag))),
+            };
         },
         .array => {
-            if (a.len != b.len) return false;
-            for (a, 0..) |e, i|
-                if (!eql(e, b[i])) return false;
+            for (a, b) |x, y| {
+                if (!eql(x, y)) return false;
+            }
             return true;
         },
         .vector => return @reduce(.And, a == b),
@@ -694,9 +661,9 @@ pub fn eql(a: anytype, b: @TypeOf(a)) bool {
             };
         },
         .optional => {
-            if (a == null and b == null) return true;
-            if (a == null or b == null) return false;
-            return eql(a.?, b.?);
+            const some_a = a orelse return b == null;
+            const some_b = b orelse return false;
+            return eql(some_a, some_b);
         },
         else => return a == b,
     }
@@ -774,14 +741,6 @@ test eql {
     try testing.expect(!eql(v1, v3));
 }
 
-/// Deprecated: use `std.enums.fromInt` instead and handle null.
-pub const IntToEnumError = error{InvalidEnumTag};
-
-/// Deprecated: use `std.enums.fromInt` instead and handle null instead of an error.
-pub fn intToEnum(comptime EnumTag: type, tag_int: anytype) IntToEnumError!EnumTag {
-    return std.enums.fromInt(EnumTag, tag_int) orelse return error.InvalidEnumTag;
-}
-
 /// Given a type and a name, return the field index according to source order.
 /// Returns `null` if the field is not found.
 pub fn fieldIndex(comptime T: type, comptime name: []const u8) ?comptime_int {
@@ -790,25 +749,6 @@ pub fn fieldIndex(comptime T: type, comptime name: []const u8) ?comptime_int {
             return i;
     }
     return null;
-}
-
-/// Returns a slice of pointers to public declarations of a namespace.
-pub fn declList(comptime Namespace: type, comptime Decl: type) []const *const Decl {
-    const S = struct {
-        fn declNameLessThan(context: void, lhs: *const Decl, rhs: *const Decl) bool {
-            _ = context;
-            return mem.lessThan(u8, lhs.name, rhs.name);
-        }
-    };
-    comptime {
-        const decls = declarations(Namespace);
-        var array: [decls.len]*const Decl = undefined;
-        for (decls, 0..) |decl, i| {
-            array[i] = &@field(Namespace, decl.name);
-        }
-        mem.sort(*const Decl, &array, {}, S.declNameLessThan);
-        return &array;
-    }
 }
 
 /// Deprecated: use @Int
@@ -1023,13 +963,13 @@ pub inline fn hasUniqueRepresentation(comptime T: type) bool {
         else => false, // TODO can we know if it's true for some of these types ?
 
         .@"anyframe",
-        .@"enum",
         .error_set,
         .@"fn",
         => true,
 
         .bool => false,
 
+        .@"enum" => |info| hasUniqueRepresentation(info.tag_type),
         .int => |info| @sizeOf(T) * 8 == info.bits,
 
         .pointer => |info| info.size != .slice,
@@ -1129,9 +1069,11 @@ test hasUniqueRepresentation {
 
     inline for ([_]type{ i0, u8, i16, u32, i64 }) |T| {
         try testing.expect(hasUniqueRepresentation(T));
+        try testing.expect(hasUniqueRepresentation(enum(T) { _ }));
     }
     inline for ([_]type{ i1, u9, i17, u33, i24 }) |T| {
         try testing.expect(!hasUniqueRepresentation(T));
+        try testing.expect(!hasUniqueRepresentation(enum(T) { _ }));
     }
 
     try testing.expect(hasUniqueRepresentation(*u8));

@@ -1,16 +1,18 @@
 #target=x86_64-linux-selfhosted
-#target=x86_64-windows-selfhosted
+//#target=x86_64-windows-selfhosted
 #target=x86_64-linux-cbe
 #target=x86_64-windows-cbe
-#target=wasm32-wasi-selfhosted
+#target=x86_64-linux-llvm
+//#target=wasm32-wasi-selfhosted
 
 #update=initial version
 #file=main.zig
 pub fn main() !void {
     _ = @import("foo.zig");
-    try std.fs.File.stdout().writeAll("success\n");
+    try std.Io.File.stdout().writeStreamingAll(io, "success\n");
 }
 const std = @import("std");
+const io = std.Io.Threaded.global_single_threaded.io();
 #file=foo.zig
 comptime {
     _ = @import("bad.zig");
@@ -30,7 +32,8 @@ comptime {
 #file=main.zig
 pub fn main() !void {
     //_ = @import("foo.zig");
-    try std.fs.File.stdout().writeAll("success\n");
+    try std.Io.File.stdout().writeStreamingAll(io, "success\n");
 }
 const std = @import("std");
+const io = std.Io.Threaded.global_single_threaded.io();
 #expect_stdout="success\n"

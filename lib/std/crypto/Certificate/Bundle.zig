@@ -9,8 +9,8 @@ const builtin = @import("builtin");
 
 const std = @import("../../std.zig");
 const Io = std.Io;
+const Dir = std.Io.Dir;
 const assert = std.debug.assert;
-const fs = std.fs;
 const mem = std.mem;
 const crypto = std.crypto;
 const Allocator = std.mem.Allocator;
@@ -20,8 +20,10 @@ const der = Certificate.der;
 const base64 = std.base64.standard.decoderWithIgnore(" \t\r\n");
 
 /// The key is the contents slice of the subject.
-map: std.HashMapUnmanaged(der.Element.Slice, u32, MapContext, std.hash_map.default_max_load_percentage) = .empty,
-bytes: std.ArrayList(u8) = .empty,
+map: std.HashMapUnmanaged(der.Element.Slice, u32, MapContext, std.hash_map.default_max_load_percentage),
+bytes: std.ArrayList(u8),
+
+pub const empty: Bundle = .{ .map = .empty, .bytes = .empty };
 
 pub const VerifyError = Certificate.Parsed.VerifyError || error{
     CertificateIssuerNotFound,
@@ -153,11 +155,11 @@ fn rescanWindows(cb: *Bundle, gpa: Allocator, io: Io, now: Io.Timestamp) RescanW
     const w = std.os.windows;
     const GetLastError = w.GetLastError;
     const root = [4:0]u16{ 'R', 'O', 'O', 'T' };
-    const store = w.crypt32.CertOpenSystemStoreW(null, &root) orelse switch (GetLastError()) {
+    const store = w.crypt32.CertOpenSystemStoreW(.NULL, &root) orelse switch (GetLastError()) {
         .FILE_NOT_FOUND => return error.FileNotFound,
         else => |err| return w.unexpectedError(err),
     };
-    defer _ = w.crypt32.CertCloseStore(store, 0);
+    defer assert(w.crypt32.CertCloseStore(store, .{ .CHECK = std.debug.runtime_safety }).toBool());
 
     const now_sec = now.toSeconds();
 
@@ -171,18 +173,19 @@ fn rescanWindows(cb: *Bundle, gpa: Allocator, io: Io, now: Io.Timestamp) RescanW
     cb.bytes.shrinkAndFree(gpa, cb.bytes.items.len);
 }
 
-pub const AddCertsFromDirPathError = fs.File.OpenError || AddCertsFromDirError;
+pub const AddCertsFromDirPathError = Io.File.OpenError || AddCertsFromDirError;
 
 pub fn addCertsFromDirPath(
     cb: *Bundle,
     gpa: Allocator,
     io: Io,
-    dir: fs.Dir,
+    dir: Io.Dir,
     sub_dir_path: []const u8,
 ) AddCertsFromDirPathError!void {
-    var iterable_dir = try dir.openDir(sub_dir_path, .{ .iterate = true });
-    defer iterable_dir.close();
-    return addCertsFromDir(cb, gpa, io, iterable_dir);
+    var iterable_dir = try dir.openDir(io, sub_dir_path, .{ .iterate = true });
+    defer iterable_dir.close(io);
+    const now = Io.Clock.real.now(io);
+    return addCertsFromDir(cb, gpa, io, now, iterable_dir);
 }
 
 pub fn addCertsFromDirPathAbsolute(
@@ -192,27 +195,27 @@ pub fn addCertsFromDirPathAbsolute(
     now: Io.Timestamp,
     abs_dir_path: []const u8,
 ) AddCertsFromDirPathError!void {
-    assert(fs.path.isAbsolute(abs_dir_path));
-    var iterable_dir = try fs.openDirAbsolute(abs_dir_path, .{ .iterate = true });
-    defer iterable_dir.close();
+    assert(Dir.path.isAbsolute(abs_dir_path));
+    var iterable_dir = try Dir.openDirAbsolute(io, abs_dir_path, .{ .iterate = true });
+    defer iterable_dir.close(io);
     return addCertsFromDir(cb, gpa, io, now, iterable_dir);
 }
 
 pub const AddCertsFromDirError = AddCertsFromFilePathError;
 
-pub fn addCertsFromDir(cb: *Bundle, gpa: Allocator, io: Io, now: Io.Timestamp, iterable_dir: fs.Dir) AddCertsFromDirError!void {
+pub fn addCertsFromDir(cb: *Bundle, gpa: Allocator, io: Io, now: Io.Timestamp, iterable_dir: Io.Dir) AddCertsFromDirError!void {
     var it = iterable_dir.iterate();
-    while (try it.next()) |entry| {
+    while (try it.next(io)) |entry| {
         switch (entry.kind) {
             .file, .sym_link => {},
             else => continue,
         }
 
-        try addCertsFromFilePath(cb, gpa, io, now, iterable_dir.adaptToNewApi(), entry.name);
+        try addCertsFromFilePath(cb, gpa, io, now, iterable_dir, entry.name);
     }
 }
 
-pub const AddCertsFromFilePathError = fs.File.OpenError || AddCertsFromFileError || Io.Clock.Error;
+pub const AddCertsFromFilePathError = Io.File.OpenError || AddCertsFromFileError;
 
 pub fn addCertsFromFilePathAbsolute(
     cb: *Bundle,
@@ -221,8 +224,8 @@ pub fn addCertsFromFilePathAbsolute(
     now: Io.Timestamp,
     abs_file_path: []const u8,
 ) AddCertsFromFilePathError!void {
-    var file = try fs.openFileAbsolute(abs_file_path, .{});
-    defer file.close();
+    var file = try Io.Dir.openFileAbsolute(io, abs_file_path, .{});
+    defer file.close(io);
     var file_reader = file.reader(io, &.{});
     return addCertsFromFile(cb, gpa, &file_reader, now.toSeconds());
 }
@@ -242,8 +245,8 @@ pub fn addCertsFromFilePath(
 }
 
 pub const AddCertsFromFileError = Allocator.Error ||
-    fs.File.GetSeekPosError ||
-    fs.File.ReadError ||
+    Io.File.Reader.Error ||
+    Io.File.Reader.SizeError ||
     ParseCertError ||
     std.base64.Error ||
     error{ CertificateAuthorityBundleTooBig, MissingEndCertificateMarker, Streaming };
@@ -269,9 +272,9 @@ pub fn addCertsFromFile(cb: *Bundle, gpa: Allocator, file_reader: *Io.File.Reade
     const end_marker = "-----END CERTIFICATE-----";
 
     var start_index: usize = 0;
-    while (mem.indexOfPos(u8, encoded_bytes, start_index, begin_marker)) |begin_marker_start| {
+    while (mem.findPos(u8, encoded_bytes, start_index, begin_marker)) |begin_marker_start| {
         const cert_start = begin_marker_start + begin_marker.len;
-        const cert_end = mem.indexOfPos(u8, encoded_bytes, cert_start, end_marker) orelse
+        const cert_end = mem.findPos(u8, encoded_bytes, cert_start, end_marker) orelse
             return error.MissingEndCertificateMarker;
         start_index = cert_end + end_marker.len;
         const encoded_cert = mem.trim(u8, encoded_bytes[cert_start..cert_end], " \t\r\n");
@@ -329,16 +332,29 @@ const MapContext = struct {
     }
 };
 
+test "addCertsFromDirPath compiles and accepts an empty directory" {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+
+    var bundle: Bundle = .empty;
+    defer bundle.deinit(gpa);
+
+    try bundle.addCertsFromDirPath(gpa, io, tmp.dir, ".");
+}
+
 test "scan for OS-provided certificates" {
     if (builtin.os.tag == .wasi) return error.SkipZigTest;
 
     const io = std.testing.io;
     const gpa = std.testing.allocator;
 
-    var bundle: Bundle = .{};
+    var bundle: Bundle = .empty;
     defer bundle.deinit(gpa);
 
-    const now = try Io.Clock.real.now(io);
+    const now = Io.Clock.real.now(io);
 
     try bundle.rescan(gpa, io, now);
 }

@@ -1,3 +1,23 @@
+const Elf = @This();
+
+const builtin = @import("builtin");
+const native_endian = builtin.cpu.arch.endian();
+
+const std = @import("std");
+const Io = std.Io;
+const assert = std.debug.assert;
+const log = std.log.scoped(.link);
+
+const codegen = @import("../codegen.zig");
+const Compilation = @import("../Compilation.zig");
+const InternPool = @import("../InternPool.zig");
+const link = @import("../link.zig");
+const MappedFile = @import("MappedFile.zig");
+const target_util = @import("../target.zig");
+const Type = @import("../Type.zig");
+const Value = @import("../Value.zig");
+const Zcu = @import("../Zcu.zig");
+
 base: link.File,
 options: link.File.OpenOptions,
 mf: MappedFile,
@@ -908,6 +928,7 @@ fn create(
     path: std.Build.Cache.Path,
     options: link.File.OpenOptions,
 ) !*Elf {
+    const io = comp.io;
     const target = &comp.root_mod.resolved_target.result;
     assert(target.ofmt == .elf);
     const class: std.elf.CLASS = switch (target.ptrBitWidth()) {
@@ -953,11 +974,11 @@ fn create(
     };
 
     const elf = try arena.create(Elf);
-    const file = try path.root_dir.handle.adaptToNewApi().createFile(comp.io, path.sub_path, .{
+    const file = try path.root_dir.handle.createFile(io, path.sub_path, .{
         .read = true,
-        .mode = link.File.determineMode(comp.config.output_mode, comp.config.link_mode),
+        .permissions = link.File.determinePermissions(comp.config.output_mode, comp.config.link_mode),
     });
-    errdefer file.close(comp.io);
+    errdefer file.close(io);
     elf.* = .{
         .base = .{
             .tag = .elf2,
@@ -965,7 +986,7 @@ fn create(
             .comp = comp,
             .emit = path,
 
-            .file = .adaptFromNewApi(file),
+            .file = file,
             .gc_sections = false,
             .print_gc_sections = false,
             .build_id = .none,
@@ -973,7 +994,7 @@ fn create(
             .stack_size = 0,
         },
         .options = options,
-        .mf = try .init(file, comp.gpa),
+        .mf = try .init(file, comp.gpa, io),
         .ni = .{
             .tls = .none,
         },
@@ -1105,8 +1126,10 @@ fn initHeaders(
             defer phnum = 0;
             break :expected_nodes_len 5 + phnum;
         },
-        .EXEC, .DYN => break :expected_nodes_len 9 + phnum * 2 +
-            @as(usize, 4) * @intFromBool(have_dynamic_section),
+        .EXEC, .DYN => break :expected_nodes_len 8 + phnum * 2 +
+            @intFromBool(maybe_interp != null) +
+            @as(usize, 4) * @intFromBool(have_dynamic_section) +
+            @intFromBool(comp.config.any_non_single_threaded),
     };
     try elf.nodes.ensureTotalCapacity(gpa, expected_nodes_len);
     try elf.shdrs.ensureTotalCapacity(gpa, shnum);
@@ -1668,10 +1691,10 @@ fn computeNodeVAddr(elf: *Elf, ni: MappedFile.Node.Index) u64 {
 }
 
 pub fn identClass(elf: *const Elf) std.elf.CLASS {
-    return @enumFromInt(elf.mf.contents[std.elf.EI.CLASS]);
+    return @enumFromInt(elf.mf.memory_map.memory[std.elf.EI.CLASS]);
 }
 pub fn identData(elf: *const Elf) std.elf.DATA {
-    return @enumFromInt(elf.mf.contents[std.elf.EI.DATA]);
+    return @enumFromInt(elf.mf.memory_map.memory[std.elf.EI.DATA]);
 }
 
 pub fn targetEndian(elf: *const Elf) std.builtin.Endian {
@@ -1853,32 +1876,15 @@ pub fn globalSymbol(elf: *Elf, opts: struct {
 
 fn navType(
     ip: *const InternPool,
-    nav_status: @FieldType(InternPool.Nav, "status"),
+    nav_resolved: @typeInfo(@FieldType(InternPool.Nav, "resolved")).optional.child,
     any_non_single_threaded: bool,
 ) std.elf.STT {
-    return switch (nav_status) {
-        .unresolved => unreachable,
-        .type_resolved => |tr| if (any_non_single_threaded and tr.is_threadlocal)
-            .TLS
-        else if (ip.isFunctionType(tr.type))
-            .FUNC
-        else
-            .OBJECT,
-        .fully_resolved => |fr| switch (ip.indexToKey(fr.val)) {
-            else => .OBJECT,
-            .variable => |variable| if (any_non_single_threaded and variable.is_threadlocal)
-                .TLS
-            else
-                .OBJECT,
-            .@"extern" => |@"extern"| if (any_non_single_threaded and @"extern".is_threadlocal)
-                .TLS
-            else if (ip.isFunctionType(@"extern".ty))
-                .FUNC
-            else
-                .OBJECT,
-            .func => .FUNC,
-        },
-    };
+    return if (any_non_single_threaded and nav_resolved.@"threadlocal")
+        .TLS
+    else if (ip.isFunctionType(nav_resolved.type))
+        .FUNC
+    else
+        .OBJECT;
 }
 fn namedSection(elf: *const Elf, name: []const u8) ?Symbol.Index {
     if (std.mem.eql(u8, name, ".rodata") or
@@ -1894,13 +1900,13 @@ fn namedSection(elf: *const Elf, name: []const u8) ?Symbol.Index {
 fn navSection(
     elf: *Elf,
     ip: *const InternPool,
-    nav_fr: @FieldType(@FieldType(InternPool.Nav, "status"), "fully_resolved"),
+    nav_resolved: @typeInfo(@FieldType(InternPool.Nav, "resolved")).optional.child,
 ) Symbol.Index {
-    if (nav_fr.@"linksection".toSlice(ip)) |@"linksection"|
+    if (nav_resolved.@"linksection".toSlice(ip)) |@"linksection"|
         if (elf.namedSection(@"linksection")) |si| return si;
     return switch (navType(
         ip,
-        .{ .fully_resolved = nav_fr },
+        nav_resolved,
         elf.base.comp.config.any_non_single_threaded,
     )) {
         else => unreachable,
@@ -1917,7 +1923,7 @@ fn navMapIndex(elf: *Elf, zcu: *Zcu, nav_index: InternPool.Nav.Index) !Node.NavM
     const nav_gop = try elf.navs.getOrPut(gpa, nav_index);
     if (!nav_gop.found_existing) nav_gop.value_ptr.* = try elf.initSymbolAssumeCapacity(.{
         .name = nav.fqn.toSlice(ip),
-        .type = navType(ip, nav.status, elf.base.comp.config.any_non_single_threaded),
+        .type = navType(ip, nav.resolved.?, elf.base.comp.config.any_non_single_threaded),
     });
     return @enumFromInt(nav_gop.index);
 }
@@ -1927,7 +1933,7 @@ pub fn navSymbol(elf: *Elf, zcu: *Zcu, nav_index: InternPool.Nav.Index) !Symbol.
     if (nav.getExtern(ip)) |@"extern"| return elf.globalSymbol(.{
         .name = @"extern".name.toSlice(ip),
         .lib_name = @"extern".lib_name.toSlice(ip),
-        .type = navType(ip, nav.status, elf.base.comp.config.any_non_single_threaded),
+        .type = navType(ip, nav.resolved.?, elf.base.comp.config.any_non_single_threaded),
         .bind = switch (@"extern".linkage) {
             .internal => .LOCAL,
             .strong => .GLOBAL,
@@ -1973,8 +1979,8 @@ pub fn lazySymbol(elf: *Elf, lazy: link.File.LazySymbol) !Symbol.Index {
     return lazy_gop.value_ptr.*;
 }
 
-pub fn loadInput(elf: *Elf, input: link.Input) (std.fs.File.Reader.SizeError ||
-    std.Io.File.Reader.Error || MappedFile.Error || error{ EndOfStream, BadMagic, LinkFailure })!void {
+pub fn loadInput(elf: *Elf, input: link.Input) (Io.File.Reader.SizeError ||
+    Io.File.Reader.Error || MappedFile.Error || error{ EndOfStream, BadMagic, LinkFailure })!void {
     const io = elf.base.comp.io;
     var buf: [4096]u8 = undefined;
     switch (input) {
@@ -2007,7 +2013,7 @@ pub fn loadInput(elf: *Elf, input: link.Input) (std.fs.File.Reader.SizeError ||
         .dso_exact => |dso_exact| try elf.loadDsoExact(dso_exact.name),
     }
 }
-fn loadArchive(elf: *Elf, path: std.Build.Cache.Path, fr: *std.Io.File.Reader) !void {
+fn loadArchive(elf: *Elf, path: std.Build.Cache.Path, fr: *Io.File.Reader) !void {
     const comp = elf.base.comp;
     const gpa = comp.gpa;
     const diags = &comp.link_diags;
@@ -2067,7 +2073,7 @@ fn loadObject(
     elf: *Elf,
     path: std.Build.Cache.Path,
     member: ?[]const u8,
-    fr: *std.Io.File.Reader,
+    fr: *Io.File.Reader,
     fl: MappedFile.Node.FileLocation,
 ) !void {
     const comp = elf.base.comp;
@@ -2079,7 +2085,7 @@ fn loadObject(
     log.debug("loadObject({f}{f})", .{ path.fmtEscapeString(), fmtMemberString(member) });
     const ident = try r.peek(std.elf.EI.OSABI);
     if (!std.mem.eql(u8, ident[0..std.elf.MAGIC.len], std.elf.MAGIC)) return error.BadMagic;
-    if (!std.mem.eql(u8, ident[std.elf.MAGIC.len..], elf.mf.contents[std.elf.MAGIC.len..ident.len]))
+    if (!std.mem.eql(u8, ident[std.elf.MAGIC.len..], elf.mf.memory_map.memory[std.elf.MAGIC.len..ident.len]))
         return diags.failParse(path, "bad ident", .{});
     try elf.symtab.ensureUnusedCapacity(gpa, 1);
     try elf.inputs.ensureUnusedCapacity(gpa, 1);
@@ -2310,7 +2316,7 @@ fn loadObject(
         },
     }
 }
-fn loadDso(elf: *Elf, path: std.Build.Cache.Path, fr: *std.Io.File.Reader) !void {
+fn loadDso(elf: *Elf, path: std.Build.Cache.Path, fr: *Io.File.Reader) !void {
     const comp = elf.base.comp;
     const diags = &comp.link_diags;
     const r = &fr.interface;
@@ -2318,7 +2324,7 @@ fn loadDso(elf: *Elf, path: std.Build.Cache.Path, fr: *std.Io.File.Reader) !void
     log.debug("loadDso({f})", .{path.fmtEscapeString()});
     const ident = try r.peek(std.elf.EI.NIDENT);
     if (!std.mem.eql(u8, ident[0..std.elf.MAGIC.len], std.elf.MAGIC)) return error.BadMagic;
-    if (!std.mem.eql(u8, ident[std.elf.MAGIC.len..], elf.mf.contents[std.elf.MAGIC.len..ident.len]))
+    if (!std.mem.eql(u8, ident[std.elf.MAGIC.len..], elf.mf.memory_map.memory[std.elf.MAGIC.len..ident.len]))
         return diags.failParse(path, "bad ident", .{});
     const target_endian = elf.targetEndian();
     switch (elf.identClass()) {
@@ -2866,13 +2872,8 @@ fn updateNavInner(elf: *Elf, pt: Zcu.PerThread, nav_index: InternPool.Nav.Index)
     const ip = &zcu.intern_pool;
 
     const nav = ip.getNav(nav_index);
-    const nav_val = nav.status.fully_resolved.val;
-    const nav_init = switch (ip.indexToKey(nav_val)) {
-        else => nav_val,
-        .variable => |variable| variable.init,
-        .@"extern", .func => .none,
-    };
-    if (nav_init == .none or !Type.fromInterned(ip.typeOf(nav_init)).hasRuntimeBits(zcu)) return;
+    if (ip.indexToKey(nav.resolved.?.value) == .@"extern") return;
+    if (!Type.fromInterned(nav.resolved.?.type).hasRuntimeBits(zcu)) return;
 
     const nmi = try elf.navMapIndex(zcu, nav_index);
     const si = nmi.symbol(elf);
@@ -2881,9 +2882,9 @@ fn updateNavInner(elf: *Elf, pt: Zcu.PerThread, nav_index: InternPool.Nav.Index)
         switch (sym.ni) {
             .none => {
                 try elf.nodes.ensureUnusedCapacity(gpa, 1);
-                const sec_si = elf.navSection(ip, nav.status.fully_resolved);
+                const sec_si = elf.navSection(ip, nav.resolved.?);
                 const ni = try elf.mf.addLastChildNode(gpa, sec_si.node(elf), .{
-                    .alignment = pt.navAlignment(nav_index).toStdMem(),
+                    .alignment = zcu.navAlignment(nav_index).toStdMem(),
                     .moved = true,
                 });
                 elf.nodes.appendAssumeCapacity(.{ .nav = nmi });
@@ -2907,7 +2908,7 @@ fn updateNavInner(elf: *Elf, pt: Zcu.PerThread, nav_index: InternPool.Nav.Index)
         &elf.base,
         pt,
         zcu.navSrcLoc(nav_index),
-        .fromInterned(nav_init),
+        .fromInterned(nav.resolved.?.value),
         &nw.interface,
         .{ .atom_index = @intFromEnum(si) },
     ) catch |err| switch (err) {
@@ -2998,11 +2999,11 @@ fn updateFuncInner(
         switch (sym.ni) {
             .none => {
                 try elf.nodes.ensureUnusedCapacity(gpa, 1);
-                const sec_si = elf.navSection(ip, nav.status.fully_resolved);
+                const sec_si = elf.navSection(ip, nav.resolved.?);
                 const mod = zcu.navFileScope(func.owner_nav).mod.?;
                 const target = &mod.resolved_target.result;
                 const ni = try elf.mf.addLastChildNode(gpa, sec_si.node(elf), .{
-                    .alignment = switch (nav.status.fully_resolved.alignment) {
+                    .alignment = switch (nav.resolved.?.@"align") {
                         .none => switch (mod.optimize_mode) {
                             .Debug,
                             .ReleaseSafe,
@@ -3067,9 +3068,14 @@ pub fn flush(
     tid: Zcu.PerThread.Id,
     prog_node: std.Progress.Node,
 ) !void {
+    const comp = elf.base.comp;
     _ = arena;
     _ = prog_node;
     while (try elf.idle(tid)) {}
+    elf.mf.flush() catch |err| switch (err) {
+        error.Canceled => |e| return e,
+        else => |e| return comp.link_diags.fail("flush write failed: {t}", .{e}),
+    };
 }
 
 pub fn idle(elf: *Elf, tid: Zcu.PerThread.Id) !bool {
@@ -3305,12 +3311,13 @@ fn flushInputSection(elf: *Elf, isi: Node.InputSectionIndex) !void {
     const file_loc = isi.fileLocation(elf);
     if (file_loc.size == 0) return;
     const comp = elf.base.comp;
+    const io = comp.io;
     const gpa = comp.gpa;
     const ii = isi.input(elf);
     const path = ii.path(elf);
-    const file = try path.root_dir.handle.adaptToNewApi().openFile(comp.io, path.sub_path, .{});
-    defer file.close(comp.io);
-    var fr = file.reader(comp.io, &.{});
+    const file = try path.root_dir.handle.openFile(io, path.sub_path, .{});
+    defer file.close(io);
+    var fr = file.reader(io, &.{});
     try fr.seekTo(file_loc.offset);
     var nw: MappedFile.Node.Writer = undefined;
     const si = isi.symbol(elf);
@@ -3648,7 +3655,7 @@ fn updateExportsInner(
     const exported_si: Symbol.Index, const @"type": std.elf.STT = switch (exported) {
         .nav => |nav| .{
             try elf.navSymbol(zcu, nav),
-            navType(ip, ip.getNav(nav).status, elf.base.comp.config.any_non_single_threaded),
+            navType(ip, ip.getNav(nav).resolved.?, elf.base.comp.config.any_non_single_threaded),
         },
         .uav => |uav| .{ @enumFromInt(switch (try elf.lowerUav(
             pt,
@@ -3707,10 +3714,16 @@ pub fn deleteExport(elf: *Elf, exported: Zcu.Exported, name: InternPool.NullTerm
     _ = name;
 }
 
-pub fn dump(elf: *Elf, tid: Zcu.PerThread.Id) void {
-    const w, _ = std.debug.lockStderrWriter(&.{});
-    defer std.debug.unlockStderrWriter();
-    elf.printNode(tid, w, .root, 0) catch {};
+pub fn dump(elf: *Elf, tid: Zcu.PerThread.Id) Io.Cancelable!void {
+    const comp = elf.base.comp;
+    const io = comp.io;
+    var buffer: [512]u8 = undefined;
+    const stderr = try io.lockStderr(&buffer, null);
+    defer io.lockStderr();
+    const w = &stderr.file_writer.interface;
+    elf.printNode(tid, w, .root, 0) catch |err| switch (err) {
+        error.WriteFailed => return stderr.err.?,
+    };
 }
 
 pub fn printNode(
@@ -3809,7 +3822,7 @@ pub fn printNode(
     const line_len = 0x10;
     var line_it = std.mem.window(
         u8,
-        elf.mf.contents[@intCast(file_loc.offset)..][0..@intCast(file_loc.size)],
+        elf.mf.memory_map.memory[@intCast(file_loc.offset)..][0..@intCast(file_loc.size)],
         line_len,
         line_len,
     );
@@ -3822,19 +3835,3 @@ pub fn printNode(
         try w.writeByte('\n');
     }
 }
-
-const assert = std.debug.assert;
-const builtin = @import("builtin");
-const codegen = @import("../codegen.zig");
-const Compilation = @import("../Compilation.zig");
-const Elf = @This();
-const InternPool = @import("../InternPool.zig");
-const link = @import("../link.zig");
-const log = std.log.scoped(.link);
-const MappedFile = @import("MappedFile.zig");
-const native_endian = builtin.cpu.arch.endian();
-const std = @import("std");
-const target_util = @import("../target.zig");
-const Type = @import("../Type.zig");
-const Value = @import("../Value.zig");
-const Zcu = @import("../Zcu.zig");

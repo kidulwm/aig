@@ -11,7 +11,32 @@ const expectEqual = std.testing.expectEqual;
 const expectEqualStrings = std.testing.expectEqualStrings;
 const expectError = std.testing.expectError;
 
+test "content length reader state update" {
+    var in = Io.Reader.fixed("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nHello!\r\nHTTP/1.1 200 OK\r\n\r\n");
+    var reader: http.Reader = .{
+        .in = &in,
+        .interface = undefined,
+        .state = .ready,
+        .max_head_len = 1024,
+    };
+
+    _ = try reader.receiveHead();
+    var body: [6]u8 = undefined;
+    _ = try reader.bodyReader(&.{}, .none, body.len).readSliceAll(&body);
+    try expectEqual(.ready, reader.state);
+    _ = try reader.receiveHead();
+
+    in.seek = 0;
+    _ = try reader.receiveHead();
+    try reader.bodyReader(&.{}, .none, body.len).discardAll(body.len);
+    try expectEqual(.ready, reader.state);
+    _ = try reader.receiveHead();
+}
+
 test "trailers" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
     const test_server = try createTestServer(io, struct {
         fn run(test_server: *TestServer) anyerror!void {
@@ -96,6 +121,9 @@ test "trailers" {
 }
 
 test "HTTP server handles a chunked transfer coding request" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
     const test_server = try createTestServer(io, struct {
         fn run(test_server: *TestServer) anyerror!void {
@@ -162,6 +190,9 @@ test "HTTP server handles a chunked transfer coding request" {
 }
 
 test "echo content server" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
     const test_server = try createTestServer(io, struct {
         fn run(test_server: *TestServer) anyerror!void {
@@ -250,6 +281,9 @@ test "echo content server" {
 }
 
 test "Server.Request.respondStreaming non-chunked, unknown content-length" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
 
     if (builtin.os.tag == .windows) {
@@ -326,6 +360,9 @@ test "Server.Request.respondStreaming non-chunked, unknown content-length" {
 }
 
 test "receiving arbitrary http headers from the client" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
 
     const test_server = try createTestServer(io, struct {
@@ -389,6 +426,9 @@ test "receiving arbitrary http headers from the client" {
 }
 
 test "general client/server API coverage" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
 
     if (builtin.os.tag == .windows) {
@@ -435,7 +475,7 @@ test "general client/server API coverage" {
 
             if (mem.startsWith(u8, target, "/get")) {
                 var response = try request.respondStreaming(&.{}, .{
-                    .content_length = if (mem.indexOf(u8, target, "?chunked") == null)
+                    .content_length = if (mem.find(u8, target, "?chunked") == null)
                         14
                     else
                         null,
@@ -882,6 +922,9 @@ test "general client/server API coverage" {
 }
 
 test "Server streams both reading and writing" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
 
     const test_server = try createTestServer(io, struct {
@@ -1125,17 +1168,33 @@ fn createTestServer(io: Io, S: type) !*TestServer {
     }
 
     const address = try net.IpAddress.parse("127.0.0.1", 0);
-    const test_server = try std.testing.allocator.create(TestServer);
+
+    const gpa = std.testing.allocator;
+
+    const test_server = try gpa.create(TestServer);
+    errdefer gpa.destroy(test_server);
+
+    var net_server = try address.listen(io, .{ .reuse_address = true });
+    errdefer net_server.deinit(io);
+
+    // populate `test_server` first so `S.run` can use it
     test_server.* = .{
         .io = io,
-        .net_server = try address.listen(io, .{ .reuse_address = true }),
+        .net_server = net_server,
         .shutting_down = false,
-        .server_thread = try std.Thread.spawn(.{}, S.run, .{test_server}),
+        .server_thread = undefined, // set below
     };
+
+    test_server.server_thread = try .spawn(.{}, S.run, .{test_server});
+    errdefer comptime unreachable;
+
     return test_server;
 }
 
 test "redirect to different connection" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
     const io = std.testing.io;
     const test_server_new = try createTestServer(io, struct {
         fn run(test_server: *TestServer) anyerror!void {
@@ -1217,5 +1276,65 @@ test "redirect to different connection" {
         defer gpa.free(body);
 
         try expectEqualStrings("good job, you pass", body);
+    }
+}
+
+test "boot failed connections from the pool" {
+    if (builtin.cpu.arch.isPowerPC64() and builtin.mode != .Debug) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/171879
+    if (builtin.os.tag == .openbsd) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/30806
+
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    const test_server_orig = try createTestServer(io, struct {
+        fn run(test_server: *TestServer) anyerror!void {
+            const net_server = &test_server.net_server;
+            var recv_buffer: [500]u8 = undefined;
+            var send_buffer: [500]u8 = undefined;
+
+            accept: while (!test_server.shutting_down) {
+                var stream = try net_server.accept(io);
+                defer stream.close(io);
+
+                for (0..2) |i| {
+                    var connection_br = stream.reader(io, &recv_buffer);
+                    var connection_bw = stream.writer(io, &send_buffer);
+                    var server = http.Server.init(&connection_br.interface, &connection_bw.interface);
+                    var request = server.receiveHead() catch |err| switch (err) {
+                        error.HttpConnectionClosing => continue :accept,
+                        else => |e| return e,
+                    };
+                    if (i == 0) try request.respond("hello", .{});
+                }
+            }
+        }
+    });
+    defer test_server_orig.destroy();
+
+    var client: http.Client = .{
+        .allocator = gpa,
+        .io = io,
+    };
+    defer client.deinit();
+
+    var loc_buf: [100]u8 = undefined;
+    const location = try std.fmt.bufPrint(&loc_buf, "http://127.0.0.1:{d}/", .{
+        test_server_orig.port(),
+    });
+    const uri = try std.Uri.parse(location);
+
+    {
+        const response = try client.fetch(.{ .location = .{ .uri = uri } });
+        try expectEqual(.ok, response.status);
+    }
+    {
+        try expectError(error.HttpConnectionClosing, client.fetch(.{ .location = .{ .uri = uri } }));
+    }
+    {
+        const response = try client.fetch(.{ .location = .{ .uri = uri } });
+        try expectEqual(.ok, response.status);
+    }
+    {
+        try expectError(error.HttpConnectionClosing, client.fetch(.{ .location = .{ .uri = uri } }));
     }
 }

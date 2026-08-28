@@ -1,7 +1,8 @@
+const Writer = @This();
+
 const builtin = @import("builtin");
 const native_endian = builtin.target.cpu.arch.endian();
 
-const Writer = @This();
 const std = @import("../std.zig");
 const assert = std.debug.assert;
 const Limit = std.Io.Limit;
@@ -517,6 +518,17 @@ test "writeSplatAll works with a single buffer" {
     try testing.expectEqualStrings("hellohellohello", aw.writer.buffered());
 }
 
+/// Transfers `bytes` to the stream, calling `drain` at most once.
+///
+/// Returns the number of bytes transferred, which may be less than
+/// `bytes.len`, including zero.
+///
+/// A return value less than `bytes.len` does not indicate failure; a
+/// subsequent call may return nonzero, or fail with `error.WriteFailed`.
+///
+/// See also:
+/// * `writeAll`
+/// * `writeVec`
 pub fn write(w: *Writer, bytes: []const u8) Error!usize {
     if (w.end + bytes.len <= w.buffer.len) {
         @branchHint(.likely);
@@ -527,8 +539,13 @@ pub fn write(w: *Writer, bytes: []const u8) Error!usize {
     return w.vtable.drain(w, &.{bytes}, 1);
 }
 
-/// Calls `drain` as many times as necessary such that all of `bytes` are
-/// transferred.
+/// Transfers `bytes` to the stream, calling `drain` as many times as necessary
+/// such that all `bytes` are transferred.
+///
+/// See also:
+/// * `print`
+/// * `writeVecAll`
+/// * `write`
 pub fn writeAll(w: *Writer, bytes: []const u8) Error!void {
     var index: usize = 0;
     while (index < bytes.len) index += try w.write(bytes[index..]);
@@ -960,7 +977,7 @@ pub fn sendFileAll(w: *Writer, file_reader: *File.Reader, limit: Limit) FileAllE
         const n = sendFile(w, file_reader, .limited(remaining)) catch |err| switch (err) {
             error.EndOfStream => break,
             error.Unimplemented => {
-                file_reader.mode = file_reader.mode.toReading();
+                file_reader.mode = file_reader.mode.toSimple();
                 remaining -= try w.sendFileReadingAll(file_reader, .limited(remaining));
                 break;
             },
@@ -1154,11 +1171,6 @@ pub fn printValue(
                 .@"struct" => return value.formatByteSize(w, .decimal),
                 else => invalidFmtError(fmt, value),
             },
-            'D' => switch (@typeInfo(T)) {
-                .int, .comptime_int => return w.printDuration(value, options),
-                .@"struct" => return value.formatDuration(w),
-                else => invalidFmtError(fmt, value),
-            },
             'e' => switch (@typeInfo(T)) {
                 .float, .comptime_float => return printFloat(w, value, options.toNumber(.scientific, .lower)),
                 .@"struct" => return value.formatNumber(w, options.toNumber(.scientific, .lower)),
@@ -1211,10 +1223,6 @@ pub fn printValue(
     }
 
     const is_any = comptime std.mem.eql(u8, fmt, ANY);
-    if (!is_any and std.meta.hasMethod(T, "format") and fmt.len == 0) {
-        // after 0.15.0 is tagged, delete this compile error and its condition
-        @compileError("ambiguous format string; specify {f} to call format method, or {any} to skip it");
-    }
 
     switch (@typeInfo(T)) {
         .float, .comptime_float => {
@@ -1702,7 +1710,7 @@ pub fn printFloatHex(w: *Writer, value: anytype, case: std.fmt.Case, opt_precisi
 
     try w.writeAll("0x");
     try w.writeByte(buf[0]);
-    const trimmed = std.mem.trimRight(u8, buf[1..], "0");
+    const trimmed = std.mem.trimEnd(u8, buf[1..], "0");
     if (opt_precision) |precision| {
         if (precision > 0) try w.writeAll(".");
     } else if (trimmed.len > 0) {
@@ -1795,77 +1803,6 @@ pub fn invalidFmtError(comptime fmt: []const u8, value: anytype) noreturn {
     @compileError("invalid format string '" ++ fmt ++ "' for type '" ++ @typeName(@TypeOf(value)) ++ "'");
 }
 
-pub fn printDurationSigned(w: *Writer, ns: i64) Error!void {
-    if (ns < 0) try w.writeByte('-');
-    return w.printDurationUnsigned(@abs(ns));
-}
-
-pub fn printDurationUnsigned(w: *Writer, ns: u64) Error!void {
-    var ns_remaining = ns;
-    inline for (.{
-        .{ .ns = 365 * std.time.ns_per_day, .sep = 'y' },
-        .{ .ns = std.time.ns_per_week, .sep = 'w' },
-        .{ .ns = std.time.ns_per_day, .sep = 'd' },
-        .{ .ns = std.time.ns_per_hour, .sep = 'h' },
-        .{ .ns = std.time.ns_per_min, .sep = 'm' },
-    }) |unit| {
-        if (ns_remaining >= unit.ns) {
-            const units = ns_remaining / unit.ns;
-            try w.printInt(units, 10, .lower, .{});
-            try w.writeByte(unit.sep);
-            ns_remaining -= units * unit.ns;
-            if (ns_remaining == 0) return;
-        }
-    }
-
-    inline for (.{
-        .{ .ns = std.time.ns_per_s, .sep = "s" },
-        .{ .ns = std.time.ns_per_ms, .sep = "ms" },
-        .{ .ns = std.time.ns_per_us, .sep = "us" },
-    }) |unit| {
-        const kunits = ns_remaining * 1000 / unit.ns;
-        if (kunits >= 1000) {
-            try w.printInt(kunits / 1000, 10, .lower, .{});
-            const frac = kunits % 1000;
-            if (frac > 0) {
-                // Write up to 3 decimal places
-                var decimal_buf = [_]u8{ '.', 0, 0, 0 };
-                var inner: Writer = .fixed(decimal_buf[1..]);
-                inner.printInt(frac, 10, .lower, .{ .fill = '0', .width = 3 }) catch unreachable;
-                var end: usize = 4;
-                while (end > 1) : (end -= 1) {
-                    if (decimal_buf[end - 1] != '0') break;
-                }
-                try w.writeAll(decimal_buf[0..end]);
-            }
-            return w.writeAll(unit.sep);
-        }
-    }
-
-    try w.printInt(ns_remaining, 10, .lower, .{});
-    try w.writeAll("ns");
-}
-
-/// Writes number of nanoseconds according to its signed magnitude:
-/// `[#y][#w][#d][#h][#m]#[.###][n|u|m]s`
-/// `nanoseconds` must be an integer that coerces into `u64` or `i64`.
-pub fn printDuration(w: *Writer, nanoseconds: anytype, options: std.fmt.Options) Error!void {
-    // worst case: "-XXXyXXwXXdXXhXXmXX.XXXs".len = 24
-    var buf: [24]u8 = undefined;
-    var sub_writer: Writer = .fixed(&buf);
-    if (@TypeOf(nanoseconds) == comptime_int) {
-        if (nanoseconds >= 0) {
-            sub_writer.printDurationUnsigned(nanoseconds) catch unreachable;
-        } else {
-            sub_writer.printDurationSigned(nanoseconds) catch unreachable;
-        }
-    } else switch (@typeInfo(@TypeOf(nanoseconds)).int.signedness) {
-        .signed => sub_writer.printDurationSigned(nanoseconds) catch unreachable,
-        .unsigned => sub_writer.printDurationUnsigned(nanoseconds) catch unreachable,
-    }
-    return w.alignBufferOptions(sub_writer.buffered(), options);
-}
-
 pub fn printHex(w: *Writer, bytes: []const u8, case: std.fmt.Case) Error!void {
     const charset = switch (case) {
         .upper => "0123456789ABCDEF",
@@ -1911,33 +1848,160 @@ pub fn writeSleb128(w: *Writer, value: anytype) Error!void {
 
 /// Write a single integer as LEB128 to the given writer.
 pub fn writeLeb128(w: *Writer, value: anytype) Error!void {
-    const value_info = @typeInfo(@TypeOf(value)).int;
-    try w.writeMultipleOf7Leb128(@as(@Int(
-        value_info.signedness,
-        @max(std.mem.alignForwardAnyAlign(u16, value_info.bits, 7), 7),
-    ), value));
+    const T = @TypeOf(value);
+    const info = switch (@typeInfo(T)) {
+        .int => |info| info,
+        else => @compileError(@typeName(T) ++ " not supported"),
+    };
+
+    const BoundInt = @Int(info.signedness, 7);
+    if (info.bits <= 7 or (value >= std.math.minInt(BoundInt) and value <= std.math.maxInt(BoundInt))) {
+        const Bits = @Int(info.signedness, 8);
+        const byte = switch (info.signedness) {
+            .signed => @as(Bits, @intCast(value)) & 0x7F,
+            .unsigned => @as(Bits, @intCast(value)),
+        };
+        try w.writeByte(@bitCast(byte));
+        return;
+    }
+
+    const Byte = packed struct { bits: u7, more: bool };
+    const Int = std.math.ByteAlignedInt(T);
+
+    const max_bytes = @divFloor(info.bits - 1, 7) + 1;
+
+    const sign_value = value >> (info.bits - 1);
+    var val: Int = value;
+    for (0..max_bytes) |_| {
+        const more = switch (info.signedness) {
+            .signed => val >> 6 != sign_value,
+            .unsigned => val > std.math.maxInt(u7),
+        };
+
+        try w.writeByte(@bitCast(@as(Byte, .{
+            .bits = @intCast(val & 0x7F),
+            .more = more,
+        })));
+
+        if (!more) return;
+
+        val >>= 7;
+    } else unreachable;
 }
 
-fn writeMultipleOf7Leb128(w: *Writer, value: anytype) Error!void {
-    const value_info = @typeInfo(@TypeOf(value)).int;
-    const Byte = packed struct(u8) { bits: u7, more: bool };
-    var bytes: [@divExact(value_info.bits, 7)]Byte = undefined;
-    var remaining = value;
-    for (&bytes, 1..) |*byte, len| {
-        const more = switch (value_info.signedness) {
-            .signed => remaining >> 6 != remaining >> (value_info.bits - 1),
-            .unsigned => remaining > std.math.maxInt(u7),
-        };
-        byte.* = .{
-            .bits = @bitCast(@as(
-                @Int(value_info.signedness, 7),
-                @truncate(remaining),
-            )),
-            .more = more,
-        };
-        if (value_info.bits > 7) remaining >>= 7;
-        if (!more) return w.writeAll(@ptrCast(bytes[0..len]));
-    } else unreachable;
+test "serialize signed LEB128" {
+    // Small values
+    try testLeb128Encoding(i7, 9, "\x09");
+    try testLeb128Encoding(i64, 125, "\xFD\x00");
+
+    try testLeb128Encoding(i7, -34, "\x5E");
+    try testLeb128Encoding(i64, -3, "\x7D");
+
+    // Random values
+    try testLeb128Encoding(i16, 19373, "\xAD\x97\x01");
+    try testLeb128Encoding(i32, 1628839242, "\xCA\xBA\xD8\x88\x06");
+    try testLeb128Encoding(i64, 3789169920125966546, "\xD2\xB1\xD0\xD5\xF6\xBE\xF5\xCA\x34");
+    try testLeb128Encoding(i128, 704622239050934257305893323522763588, "\xC4\xD6\x83\xC7\xE3\x91\x95\xC3\x96\x80\x8D\xA5\xF5\xDF\xA3\xDA\x87\x01");
+
+    try testLeb128Encoding(i16, -14558, "\xA2\x8E\x7F");
+    try testLeb128Encoding(i32, -1702738165, "\x8B\x8E\x89\xD4\x79");
+    try testLeb128Encoding(i64, -1709126996960612298, "\xB6\xE0\x87\xB1\xD3\xC1\xFD\xA3\x68");
+    try testLeb128Encoding(i128, -113498719181566012704681230050325944039, "\x99\xD2\x80\xBC\xE6\x95\xBC\xC8\xDE\xB4\x9D\x81\x9F\xCA\xC6\xF8\x9C\xD5\x7E");
+
+    // {min,max} values
+    try testLeb128Encoding(i16, std.math.maxInt(i16), "\xFF\xFF\x01");
+    try testLeb128Encoding(i32, std.math.maxInt(i32), "\xFF\xFF\xFF\xFF\x07");
+    try testLeb128Encoding(i64, std.math.maxInt(i64), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x00");
+    try testLeb128Encoding(i128, std.math.maxInt(i128), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01");
+
+    try testLeb128Encoding(i16, std.math.minInt(i16), "\x80\x80\x7E");
+    try testLeb128Encoding(i32, std.math.minInt(i32), "\x80\x80\x80\x80\x78");
+    try testLeb128Encoding(i64, std.math.minInt(i64), "\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7F");
+    try testLeb128Encoding(i128, std.math.minInt(i128), "\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7E");
+
+    // Specific cases
+    try testLeb128Encoding(i0, 0, "\x00");
+    try testLeb128Encoding(i8, 0, "\x00");
+
+    try testLeb128Encoding(i2, -1, "\x7F");
+    try testLeb128Encoding(i8, -1, "\x7F");
+
+    try testLeb128Encoding(i2, 1, "\x01");
+    try testLeb128Encoding(i8, 1, "\x01");
+
+    // Encode byte boundaries
+    try testLeb128Encoding(i7, std.math.maxInt(i7), "\x3F");
+    try testLeb128Encoding(i8, std.math.maxInt(i7) + 1, "\xC0\x00");
+    try testLeb128Encoding(i14, std.math.maxInt(i14), "\xFF\x3F");
+    try testLeb128Encoding(i15, std.math.maxInt(i14) + 1, "\x80\xC0\x00");
+    try testLeb128Encoding(i49, std.math.maxInt(i49), "\xFF\xFF\xFF\xFF\xFF\xFF\x3F");
+    try testLeb128Encoding(i50, std.math.maxInt(i49) + 1, "\x80\x80\x80\x80\x80\x80\xC0\x00");
+    try testLeb128Encoding(i56, std.math.maxInt(i56), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x3F");
+    try testLeb128Encoding(i57, std.math.maxInt(i56) + 1, "\x80\x80\x80\x80\x80\x80\x80\xC0\x00");
+    try testLeb128Encoding(i63, std.math.maxInt(i63), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x3F");
+    try testLeb128Encoding(i64, std.math.maxInt(i63) + 1, "\x80\x80\x80\x80\x80\x80\x80\x80\xC0\x00");
+
+    try testLeb128Encoding(i7, std.math.minInt(i7), "\x40");
+    try testLeb128Encoding(i8, std.math.minInt(i7) - 1, "\xBF\x7F");
+    try testLeb128Encoding(i14, std.math.minInt(i14), "\x80\x40");
+    try testLeb128Encoding(i15, std.math.minInt(i14) - 1, "\xFF\xBF\x7F");
+    try testLeb128Encoding(i49, std.math.minInt(i49), "\x80\x80\x80\x80\x80\x80\x40");
+    try testLeb128Encoding(i50, std.math.minInt(i49) - 1, "\xFF\xFF\xFF\xFF\xFF\xFF\xBF\x7F");
+    try testLeb128Encoding(i56, std.math.minInt(i56), "\x80\x80\x80\x80\x80\x80\x80\x40");
+    try testLeb128Encoding(i57, std.math.minInt(i56) - 1, "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xBF\x7F");
+    try testLeb128Encoding(i63, std.math.minInt(i63), "\x80\x80\x80\x80\x80\x80\x80\x80\x40");
+    try testLeb128Encoding(i64, std.math.minInt(i63) - 1, "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xBF\x7F");
+}
+
+test "serialize unsigned LEB128" {
+    // Small values
+    try testLeb128Encoding(u7, 12, "\x0C");
+    try testLeb128Encoding(u64, 201, "\xC9\x01");
+
+    // Random values
+    try testLeb128Encoding(u8, 254, "\xFE\x01");
+    try testLeb128Encoding(u16, 30241, "\xA1\xEC\x01");
+    try testLeb128Encoding(u32, 2173531193, "\xB9\xE8\xB5\x8C\x08");
+    try testLeb128Encoding(u64, 18321125691115744902, "\x86\xDD\xF2\x81\xF2\xD7\xED\xA0\xFE\x01");
+    try testLeb128Encoding(u128, 122619209508942982841456325819614676193, "\xE1\x89\xF3\xD9\xE3\xAD\xEC\xF4\x98\x95\xF8\xBB\xD7\xB8\xF2\xCC\xBF\xB8\x01");
+
+    // Max values
+    try testLeb128Encoding(u8, std.math.maxInt(u8), "\xFF\x01");
+    try testLeb128Encoding(u16, std.math.maxInt(u16), "\xFF\xFF\x03");
+    try testLeb128Encoding(u32, std.math.maxInt(u32), "\xFF\xFF\xFF\xFF\x0F");
+    try testLeb128Encoding(u64, std.math.maxInt(u64), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x01");
+    try testLeb128Encoding(u128, std.math.maxInt(u128), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x03");
+
+    // Specific cases
+    try testLeb128Encoding(u0, 0, "\x00");
+    try testLeb128Encoding(u1, 0, "\x00");
+    try testLeb128Encoding(u8, 0, "\x00");
+
+    try testLeb128Encoding(u1, 1, "\x01");
+    try testLeb128Encoding(u8, 1, "\x01");
+
+    // Encode byte boundaries
+    try testLeb128Encoding(u7, std.math.maxInt(u7), "\x7F");
+    try testLeb128Encoding(u8, std.math.maxInt(u7) + 1, "\x80\x01");
+    try testLeb128Encoding(u14, std.math.maxInt(u14), "\xFF\x7F");
+    try testLeb128Encoding(u15, std.math.maxInt(u14) + 1, "\x80\x80\x01");
+    try testLeb128Encoding(u49, std.math.maxInt(u49), "\xFF\xFF\xFF\xFF\xFF\xFF\x7F");
+    try testLeb128Encoding(u50, std.math.maxInt(u49) + 1, "\x80\x80\x80\x80\x80\x80\x80\x01");
+    try testLeb128Encoding(u56, std.math.maxInt(u56), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x7F");
+    try testLeb128Encoding(u57, std.math.maxInt(u56) + 1, "\x80\x80\x80\x80\x80\x80\x80\x80\x01");
+    try testLeb128Encoding(u63, std.math.maxInt(u63), "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x7F");
+    try testLeb128Encoding(u64, std.math.maxInt(u63) + 1, "\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01");
+}
+
+fn testLeb128Encoding(comptime T: type, value: T, encoding: []const u8) !void {
+    const info = @typeInfo(T).int;
+    const max_bytes = @divFloor(info.bits -| 1, 7) + 1;
+    var bytes: [max_bytes]u8 = undefined;
+
+    var fw: Writer = .fixed(&bytes);
+    try writeLeb128(&fw, value);
+
+    try std.testing.expectEqualSlices(u8, encoding, fw.buffered());
 }
 
 test "printValue max_depth" {
@@ -2003,125 +2067,6 @@ test "printValue max_depth" {
     w = .fixed(&buf);
     try w.printValue("", .{}, vec, 1);
     try testing.expectEqualStrings("{ 1, 2, 3, 4 }", w.buffered());
-}
-
-test printDuration {
-    try testDurationCase("0ns", 0);
-    try testDurationCase("1ns", 1);
-    try testDurationCase("999ns", std.time.ns_per_us - 1);
-    try testDurationCase("1us", std.time.ns_per_us);
-    try testDurationCase("1.45us", 1450);
-    try testDurationCase("1.5us", 3 * std.time.ns_per_us / 2);
-    try testDurationCase("14.5us", 14500);
-    try testDurationCase("145us", 145000);
-    try testDurationCase("999.999us", std.time.ns_per_ms - 1);
-    try testDurationCase("1ms", std.time.ns_per_ms + 1);
-    try testDurationCase("1.5ms", 3 * std.time.ns_per_ms / 2);
-    try testDurationCase("1.11ms", 1110000);
-    try testDurationCase("1.111ms", 1111000);
-    try testDurationCase("1.111ms", 1111100);
-    try testDurationCase("999.999ms", std.time.ns_per_s - 1);
-    try testDurationCase("1s", std.time.ns_per_s);
-    try testDurationCase("59.999s", std.time.ns_per_min - 1);
-    try testDurationCase("1m", std.time.ns_per_min);
-    try testDurationCase("1h", std.time.ns_per_hour);
-    try testDurationCase("1d", std.time.ns_per_day);
-    try testDurationCase("1w", std.time.ns_per_week);
-    try testDurationCase("1y", 365 * std.time.ns_per_day);
-    try testDurationCase("1y52w23h59m59.999s", 730 * std.time.ns_per_day - 1); // 365d = 52w1
-    try testDurationCase("1y1h1.001s", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_s + std.time.ns_per_ms);
-    try testDurationCase("1y1h1s", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_s + 999 * std.time.ns_per_us);
-    try testDurationCase("1y1h999.999us", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms - 1);
-    try testDurationCase("1y1h1ms", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms);
-    try testDurationCase("1y1h1ms", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms + 1);
-    try testDurationCase("1y1m999ns", 365 * std.time.ns_per_day + std.time.ns_per_min + 999);
-    try testDurationCase("584y49w23h34m33.709s", std.math.maxInt(u64));
-
-    try testing.expectFmt("=======0ns", "{D:=>10}", .{0});
-    try testing.expectFmt("1ns=======", "{D:=<10}", .{1});
-    try testing.expectFmt("  999ns   ", "{D:^10}", .{std.time.ns_per_us - 1});
-}
-
-test printDurationSigned {
-    try testDurationCaseSigned("0ns", 0);
-    try testDurationCaseSigned("1ns", 1);
-    try testDurationCaseSigned("-1ns", -(1));
-    try testDurationCaseSigned("999ns", std.time.ns_per_us - 1);
-    try testDurationCaseSigned("-999ns", -(std.time.ns_per_us - 1));
-    try testDurationCaseSigned("1us", std.time.ns_per_us);
-    try testDurationCaseSigned("-1us", -(std.time.ns_per_us));
-    try testDurationCaseSigned("1.45us", 1450);
-    try testDurationCaseSigned("-1.45us", -(1450));
-    try testDurationCaseSigned("1.5us", 3 * std.time.ns_per_us / 2);
-    try testDurationCaseSigned("-1.5us", -(3 * std.time.ns_per_us / 2));
-    try testDurationCaseSigned("14.5us", 14500);
-    try testDurationCaseSigned("-14.5us", -(14500));
-    try testDurationCaseSigned("145us", 145000);
-    try testDurationCaseSigned("-145us", -(145000));
-    try testDurationCaseSigned("999.999us", std.time.ns_per_ms - 1);
-    try testDurationCaseSigned("-999.999us", -(std.time.ns_per_ms - 1));
-    try testDurationCaseSigned("1ms", std.time.ns_per_ms + 1);
-    try testDurationCaseSigned("-1ms", -(std.time.ns_per_ms + 1));
-    try testDurationCaseSigned("1.5ms", 3 * std.time.ns_per_ms / 2);
-    try testDurationCaseSigned("-1.5ms", -(3 * std.time.ns_per_ms / 2));
-    try testDurationCaseSigned("1.11ms", 1110000);
-    try testDurationCaseSigned("-1.11ms", -(1110000));
-    try testDurationCaseSigned("1.111ms", 1111000);
-    try testDurationCaseSigned("-1.111ms", -(1111000));
-    try testDurationCaseSigned("1.111ms", 1111100);
-    try testDurationCaseSigned("-1.111ms", -(1111100));
-    try testDurationCaseSigned("999.999ms", std.time.ns_per_s - 1);
-    try testDurationCaseSigned("-999.999ms", -(std.time.ns_per_s - 1));
-    try testDurationCaseSigned("1s", std.time.ns_per_s);
-    try testDurationCaseSigned("-1s", -(std.time.ns_per_s));
-    try testDurationCaseSigned("59.999s", std.time.ns_per_min - 1);
-    try testDurationCaseSigned("-59.999s", -(std.time.ns_per_min - 1));
-    try testDurationCaseSigned("1m", std.time.ns_per_min);
-    try testDurationCaseSigned("-1m", -(std.time.ns_per_min));
-    try testDurationCaseSigned("1h", std.time.ns_per_hour);
-    try testDurationCaseSigned("-1h", -(std.time.ns_per_hour));
-    try testDurationCaseSigned("1d", std.time.ns_per_day);
-    try testDurationCaseSigned("-1d", -(std.time.ns_per_day));
-    try testDurationCaseSigned("1w", std.time.ns_per_week);
-    try testDurationCaseSigned("-1w", -(std.time.ns_per_week));
-    try testDurationCaseSigned("1y", 365 * std.time.ns_per_day);
-    try testDurationCaseSigned("-1y", -(365 * std.time.ns_per_day));
-    try testDurationCaseSigned("1y52w23h59m59.999s", 730 * std.time.ns_per_day - 1); // 365d = 52w1d
-    try testDurationCaseSigned("-1y52w23h59m59.999s", -(730 * std.time.ns_per_day - 1)); // 365d = 52w1d
-    try testDurationCaseSigned("1y1h1.001s", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_s + std.time.ns_per_ms);
-    try testDurationCaseSigned("-1y1h1.001s", -(365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_s + std.time.ns_per_ms));
-    try testDurationCaseSigned("1y1h1s", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_s + 999 * std.time.ns_per_us);
-    try testDurationCaseSigned("-1y1h1s", -(365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_s + 999 * std.time.ns_per_us));
-    try testDurationCaseSigned("1y1h999.999us", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms - 1);
-    try testDurationCaseSigned("-1y1h999.999us", -(365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms - 1));
-    try testDurationCaseSigned("1y1h1ms", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms);
-    try testDurationCaseSigned("-1y1h1ms", -(365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms));
-    try testDurationCaseSigned("1y1h1ms", 365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms + 1);
-    try testDurationCaseSigned("-1y1h1ms", -(365 * std.time.ns_per_day + std.time.ns_per_hour + std.time.ns_per_ms + 1));
-    try testDurationCaseSigned("1y1m999ns", 365 * std.time.ns_per_day + std.time.ns_per_min + 999);
-    try testDurationCaseSigned("-1y1m999ns", -(365 * std.time.ns_per_day + std.time.ns_per_min + 999));
-    try testDurationCaseSigned("292y24w3d23h47m16.854s", std.math.maxInt(i64));
-    try testDurationCaseSigned("-292y24w3d23h47m16.854s", std.math.minInt(i64) + 1);
-    try testDurationCaseSigned("-292y24w3d23h47m16.854s", std.math.minInt(i64));
-
-    try testing.expectFmt("=======0ns", "{D:=>10}", .{0});
-    try testing.expectFmt("1ns=======", "{D:=<10}", .{1});
-    try testing.expectFmt("-1ns======", "{D:=<10}", .{-(1)});
-    try testing.expectFmt("  -999ns  ", "{D:^10}", .{-(std.time.ns_per_us - 1)});
-}
-
-fn testDurationCase(expected: []const u8, input: u64) !void {
-    var buf: [24]u8 = undefined;
-    var w: Writer = .fixed(&buf);
-    try w.printDurationUnsigned(input);
-    try testing.expectEqualStrings(expected, w.buffered());
-}
-
-fn testDurationCaseSigned(expected: []const u8, input: i64) !void {
-    var buf: [24]u8 = undefined;
-    var w: Writer = .fixed(&buf);
-    try w.printDurationSigned(input);
-    try testing.expectEqualStrings(expected, w.buffered());
 }
 
 test printInt {
@@ -2838,14 +2783,14 @@ test "discarding sendFile" {
     var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    const file = try tmp_dir.dir.createFile("input.txt", .{ .read = true });
-    defer file.close();
+    const file = try tmp_dir.dir.createFile(io, "input.txt", .{ .read = true });
+    defer file.close(io);
     var r_buffer: [256]u8 = undefined;
-    var file_writer: std.fs.File.Writer = .init(file, &r_buffer);
+    var file_writer: File.Writer = .init(file, io, &r_buffer);
     try file_writer.interface.writeByte('h');
     try file_writer.interface.flush();
 
-    var file_reader = file_writer.moveToReader(io);
+    var file_reader = file_writer.moveToReader();
     try file_reader.seekTo(0);
 
     var w_buffer: [256]u8 = undefined;
@@ -2860,14 +2805,14 @@ test "allocating sendFile" {
     var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    const file = try tmp_dir.dir.createFile("input.txt", .{ .read = true });
-    defer file.close();
+    const file = try tmp_dir.dir.createFile(io, "input.txt", .{ .read = true });
+    defer file.close(io);
     var r_buffer: [2]u8 = undefined;
-    var file_writer: std.fs.File.Writer = .init(file, &r_buffer);
+    var file_writer: File.Writer = .init(file, io, &r_buffer);
     try file_writer.interface.writeAll("abcd");
     try file_writer.interface.flush();
 
-    var file_reader = file_writer.moveToReader(io);
+    var file_reader = file_writer.moveToReader();
     try file_reader.seekTo(0);
     try file_reader.interface.fill(2);
 
@@ -2884,14 +2829,14 @@ test sendFileReading {
     var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
 
-    const file = try tmp_dir.dir.createFile("input.txt", .{ .read = true });
-    defer file.close();
+    const file = try tmp_dir.dir.createFile(io, "input.txt", .{ .read = true });
+    defer file.close(io);
     var r_buffer: [2]u8 = undefined;
-    var file_writer: std.fs.File.Writer = .init(file, &r_buffer);
+    var file_writer: File.Writer = .init(file, io, &r_buffer);
     try file_writer.interface.writeAll("abcd");
     try file_writer.interface.flush();
 
-    var file_reader = file_writer.moveToReader(io);
+    var file_reader = file_writer.moveToReader();
     try file_reader.seekTo(0);
     try file_reader.interface.fill(2);
 

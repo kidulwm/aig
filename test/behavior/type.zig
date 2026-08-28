@@ -278,13 +278,13 @@ test "Type.Union from regular enum" {
 test "Type.Union from empty regular enum" {
     const E = enum {};
     const U = @Union(.auto, E, &.{}, &.{}, &.{});
-    try testing.expectEqual(@sizeOf(U), 0);
+    try testing.expectEqual(@typeInfo(U).@"union".fields.len, 0);
 }
 
 test "Type.Union from empty Type.Enum" {
     const E = @Enum(u0, .exhaustive, &.{}, &.{});
     const U = @Union(.auto, E, &.{}, &.{}, &.{});
-    try testing.expectEqual(@sizeOf(U), 0);
+    try testing.expectEqual(@typeInfo(U).@"union".fields.len, 0);
 }
 
 test "Type.Fn" {
@@ -426,4 +426,13 @@ test "undefined type value" {
         const undef_type: type = undefined;
     };
     comptime assert(@TypeOf(S.undef_type) == type);
+}
+
+test "reify struct with zero fields through const arrays" {
+    const names: [0][]const u8 = .{};
+    const types: [0]type = .{};
+    const attrs: [0]std.builtin.Type.StructField.Attributes = .{};
+    const S = @Struct(.auto, null, &names, &types, &attrs);
+    comptime assert(@typeInfo(S) == .@"struct");
+    comptime assert(@typeInfo(S).@"struct".fields.len == 0);
 }

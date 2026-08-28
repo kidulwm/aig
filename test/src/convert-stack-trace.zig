@@ -24,30 +24,23 @@
 //!
 //! With these transformations, the test harness can safely do string comparisons.
 
-pub fn main() !void {
-    var arena_instance: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
-    defer arena_instance.deinit();
-    const arena = arena_instance.allocator();
+pub fn main(init: std.process.Init) !void {
+    const arena = init.arena.allocator();
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(arena);
 
-    const args = try std.process.argsAlloc(arena);
     if (args.len != 2) std.process.fatal("usage: convert-stack-trace path/to/test/output", .{});
-
-    const gpa = arena;
-
-    var threaded: std.Io.Threaded = .init(gpa);
-    defer threaded.deinit();
-    const io = threaded.io();
 
     var read_buf: [1024]u8 = undefined;
     var write_buf: [1024]u8 = undefined;
 
-    const in_file = try std.fs.cwd().openFile(args[1], .{});
-    defer in_file.close();
+    const in_file = try std.Io.Dir.cwd().openFile(io, args[1], .{});
+    defer in_file.close(io);
 
-    const out_file: std.fs.File = .stdout();
+    const out_file: std.Io.File = .stdout();
 
     var in_fr = in_file.reader(io, &read_buf);
-    var out_fw = out_file.writer(&write_buf);
+    var out_fw = out_file.writer(io, &write_buf);
 
     const w = &out_fw.interface;
 
@@ -59,24 +52,24 @@ pub fn main() !void {
             continue;
         }
 
-        const src_col_end = std.mem.indexOf(u8, in_line, ": 0x") orelse {
+        const src_pos_end = std.mem.indexOf(u8, in_line, ": 0x") orelse {
             try w.writeAll(in_line);
             continue;
         };
-        const src_row_end = std.mem.lastIndexOfScalar(u8, in_line[0..src_col_end], ':') orelse {
-            try w.writeAll(in_line);
-            continue;
-        };
-        const src_path_end = std.mem.lastIndexOfScalar(u8, in_line[0..src_row_end], ':') orelse {
-            try w.writeAll(in_line);
-            continue;
+        const src_pos_start = b: {
+            const postfix = ".zig:";
+            const postfix_index = std.mem.lastIndexOf(u8, in_line[0..src_pos_end], postfix) orelse {
+                try w.writeAll(in_line);
+                continue;
+            };
+            break :b postfix_index + postfix.len;
         };
 
-        const addr_end = std.mem.indexOfPos(u8, in_line, src_col_end, " in ") orelse {
+        const addr_end = std.mem.findPos(u8, in_line, src_pos_end, " in ") orelse {
             try w.writeAll(in_line);
             continue;
         };
-        const symbol_end = std.mem.indexOfPos(u8, in_line, addr_end, " (") orelse {
+        const symbol_end = std.mem.findPos(u8, in_line, addr_end, " (") orelse {
             try w.writeAll(in_line);
             continue;
         };
@@ -95,10 +88,10 @@ pub fn main() !void {
         //
         // ...with that first '_' being replaced by its basename.
 
-        const src_path = in_line[0..src_path_end];
+        const src_path = in_line[0..src_pos_start];
         const basename_start = if (std.mem.lastIndexOfAny(u8, src_path, "/\\")) |i| i + 1 else 0;
         const symbol_start = addr_end + " in ".len;
-        try w.writeAll(in_line[basename_start..src_col_end]);
+        try w.writeAll(in_line[basename_start..src_pos_end]);
         try w.writeAll(": [address] in ");
         try w.writeAll(in_line[symbol_start..symbol_end]);
         try w.writeByte('\n');
