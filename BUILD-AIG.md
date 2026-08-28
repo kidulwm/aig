@@ -20,31 +20,46 @@ so the fork pins the RELEASE source, never a moving branch.
 
 ## Build status
 
-**Works today**: pure-Zig targets. Bootstrap proven 2026-08-28: host zig
-0.16.0 → this release source → zig 0.16.0 binary; KidulWM built with it
-produced a binary byte-identical to the in-service host build.
+**Works today**: pure-Zig targets AND C compilation. aig 0.1.1 landed
+2026-08-28: LLVM 21.1.8 backend enabled via cmake + clang21
+(`/usr/lib/llvm21`), `zig cc` and `build-obj` verified on C sources.
+KidulWM's C shims (kimg_shim.c, kmedia_shim.c) compile through it.
 
-**Gap**: C compilation. Plain `zig build` produces a compiler whose C
-frontend is aro, and 0.16's aro refuses standalone `.c` objects
-("aro does not support compiling C objects yet"). Everything with C
-shims needs the LLVM backend: kimg_shim.c, kmedia_shim.c, all @cImport
-cairo/wayland/BlueZ usage — i.e. most of the Kidul tree beyond the
-compositor core.
+**Known bug (open)**: kidulwm itself panics in Sema/InternPool
+(`elemPtrArray`, InternPool.zig:9926) under aig — both LLVM and no-LLVM
+builds, both Debug and ReleaseSafe. Host zig 0.16.0 builds the same
+source clean. Source tree verified byte-identical to the 0.16.0 release
+tarball except patches 0001+0002 (both exonerated by bisect). This is a
+self-host miscompile class bug: host zig compiling zig source produces
+a subtly broken binary on one semantic-analysis path. Workaround: build
+kidulwm with host zig until resolved; all other Kidul targets
+(kiduldm, kidulwm-control, kidul-files, kmedia-test) build under aig.
 
-**LLVM enablement path** (milestone aig 0.1.1): install cmake, run the
-cmake configure against clang21 (`/usr/lib/llvm21`, LLVM 21.1.8 —
-exact version zig 0.16 requires; system `llvm` 22.x is unusable), then
-`zig build -Denable-llvm -Dconfig_h=<generated>`. cmake produces the
-config.h that build.zig's addCmakeCfgOptionsToExe consumes. ~2h job,
-queued for a fresh-session pass, not a 2am tack-on.
+**Patch 0002** (default LLD for x86_64 glibc .sframe): glibc >= 2.39
+crt1.o carries .sframe sections with R_X86_64_PC64 relocs that zig
+0.16's self-hosted ELF linker rejects. 0002 defaults to LLD + LLVM
+backend for libc-linked x86_64 ELF builds. Without it, every Debug
+zig+libc exe fails at link on current CachyOS.
 
 ## Build
 
     ./patches/apply.sh        # aig layer on (idempotent)
-    zig build -Doptimize=ReleaseSafe -j$(nproc)
+    # LLVM-enabled (the 0.1.1 default):
+    mkdir -p build-llvm && cd build-llvm && cmake .. \
+      -DCMAKE_PREFIX_PATH=/usr/lib/llvm21 \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DZIG_USE_LLVM_CONFIG=ON \
+      -DZIG_SHARED_LLVM=ON -DZIG_STATIC=OFF
+    cmake --build . --target zigcpp -j$(nproc)
+    cd .. && zig build -Denable-llvm -Dconfig_h=$PWD/build-llvm/config.h \
+      -Doptimize=ReleaseSafe -j$(nproc)
 
-Full compiler build: ~30-60 min on 16 cores / 62GB. Output:
+Full compiler build: ~20 min on 16 cores / 62GB. Output:
 `zig-out/bin/zig`, installed as `aig` downstream.
+
+Note: `zig build` does not materialize the `lib/std/a` symlink into
+zig-out — after a build, `cp -r a zig-out/lib/zig/std/a` (or the
+compiler fails to find `std.a` when compiling C support libs).
 
 ## Dogfood gate (before aig ships anywhere)
 
