@@ -2,3 +2,4 @@
 # Format: filename, then # comment
 #
 0001-std-expose-a-namespace.patch  # lib/std/std.zig: pub const a = @import("a/a.zig");
+0002-default-lld-x86_64-glibc-sframe.patch  # Config.zig: default LLD when link_libc on x86_64 ELF (glibc .sframe PC64)
