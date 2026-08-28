@@ -3,3 +3,5 @@
 #
 0001-std-expose-a-namespace.patch  # lib/std/std.zig: pub const a = @import("a/a.zig");
 0002-default-lld-x86_64-glibc-sframe.patch  # Config.zig: default LLD when link_libc on x86_64 ELF (glibc .sframe PC64)
+0003-kidulwm-sema-workaround.patch  # SUPERSEDED by 0004 — kept for history
+0004-kidulwm-sema-resolved.patch  # BUILD-AIG.md: panic RESOLVED, upstream 0.16.0 [*c] elem-ptr assert, fix in kidulwm a44e25d

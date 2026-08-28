@@ -1,0 +1,33 @@
+From: B&B <bnb@ratukidultech.com>
+Date: Sat, 29 Aug 2026 09:00:00 +1000
+Subject: [PATCH] aig 0004: kidulwm Sema panic RESOLVED — document root cause
+
+Supersedes patch 0003. The kidulwm Sema/InternPool panic is fixed.
+
+Root cause: upstream zig 0.16.0 bug (NOT aig patches, NOT a miscompile).
+Sema.elemPtrArray (Sema.zig:27346) asserts ptrSize == .one, but
+element-indexing into an array field behind a [*c] C pointer routes
+into elemPtrArray with ptrSize .c. Host zig 0.16.0 release binaries
+have asserts compiled out and survive by luck; aig's LLVM-enabled
+build keeps the assert live.
+
+Trigger: files_card.zig loadDirectory — &entry.*.d_name[0] where
+entry is [*c]struct_dirent from c_std.readdir.
+
+Fix (kidulwm a44e25d): array-decay instead of element-pointer —
+@as([*c]u8, @ptrCast(&entry.*.d_name)). Identical runtime pointer,
+Sema-safe path. kidulwm now builds under aig.
+
+Found via 30+ swap-variant bisect rounds plus a Debug build of aig
+itself (asserts live; crash context named the ZIR and the assert).
+
+Policy (Barticus, locked): not filed upstream. In-house knowledge.
+
+Signed-off-by: B&B <bnb@ratukidultech.com>
+---
+ BUILD-AIG.md | 28 ++++++++++++++++------------
+ 1 file changed, 16 insertions(+), 12 deletions(-)
+
+(Applied to BUILD-AIG.md in commit alongside this patch; the diff is
+identical to the "Known bug (RESOLVED 2026-08-29)" section now at the
+top of that file.)

@@ -25,15 +25,19 @@ so the fork pins the RELEASE source, never a moving branch.
 (`/usr/lib/llvm21`), `zig cc` and `build-obj` verified on C sources.
 KidulWM's C shims (kimg_shim.c, kmedia_shim.c) compile through it.
 
-**Known bug (open)**: kidulwm itself panics in Sema/InternPool
-(`elemPtrArray`, InternPool.zig:9926) under aig — both LLVM and no-LLVM
-builds, both Debug and ReleaseSafe. Host zig 0.16.0 builds the same
-source clean. Source tree verified byte-identical to the 0.16.0 release
-tarball except patches 0001+0002 (both exonerated by bisect). This is a
-self-host miscompile class bug: host zig compiling zig source produces
-a subtly broken binary on one semantic-analysis path. Workaround: build
-kidulwm with host zig until resolved; all other Kidul targets
-(kiduldm, kidulwm-control, kidul-files, kmedia-test) build under aig.
+**Known bug (RESOLVED 2026-08-29)**: kidulwm panicked in
+Sema/InternPool (`elemPtrArray`, InternPool.zig:9926) under aig.
+Root cause: upstream zig 0.16.0 bug — `Sema.elemPtrArray`
+(Sema.zig:27346) asserts `ptrSize == .one`, but element-indexing into
+an array field behind a `[*c]` C pointer routes there with ptrSize
+`.c`. Host zig release binaries compile the assert out and survive;
+aig's LLVM build keeps it live. Trigger was ONE line in kidulwm's
+files_card.zig (`&entry.*.d_name[0]` on a `readdir` result); fixed
+with array-decay (`@as([*c]u8, @ptrCast(&entry.*.d_name))`) — same
+runtime pointer, Sema-safe path. kidulwm now builds under aig.
+Found via swap-variant bisect + Debug-built aig (asserts live, crash
+context names the ZIR). Full hunt log: KidulWM HANDOFF session 15.
+Policy: not filed upstream — in-house knowledge.
 
 **Patch 0002** (default LLD for x86_64 glibc .sframe): glibc >= 2.39
 crt1.o carries .sframe sections with R_X86_64_PC64 relocs that zig
