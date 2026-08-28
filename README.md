@@ -2,7 +2,7 @@
 <img src="doc/aig-logo.png" alt="aig" width="420">
 </div>
 
-# aig — the Kidul Zig toolchain
+# AIg — the Kidul Zig toolchain
 
 > Z swapped for A. Everything else stays. The compiler that builds our
 > machines should be owned by the same people who own the machines.
