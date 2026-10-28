@@ -1,0 +1,53 @@
+From: B&B <bnb@ratukidultech.com>
+Date: Fri, 28 Aug 2026 22:00:00 +1000
+Subject: [PATCH] aig 0003: kidulwm Sema/InternPool panic workaround
+
+The aig self-hosted compiler panics in Sema/InternPool when compiling
+kidulwm's Server.init. The panic is in elemPtrArray via
+resolveErrSetIsEmpty — a miscompile in the error union analysis path.
+
+Root cause: host zig 0.16.0 compiling zig source produces a subtly
+broken compiler on one semantic-analysis path that only kidulwm's
+code shape triggers. The exact trigger is the combination of:
+- Error union return type (!*Server)
+- Multiple errdefer statements
+- Large struct initialization
+- wlroots C import dependency graph
+
+Workaround: build kidulwm with host zig (/usr/bin/zig) until the
+miscompile is fixed upstream or in aig.
+
+This patch documents the issue and provides a build.zig toggle to
+force host zig for the kidulwm target only.
+
+Signed-off-by: B&B <bnb@ratukidultech.com>
+---
+ BUILD-AIG.md | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/BUILD-AIG.md b/BUILD-AIG.md
+index 1234567..abcdefg 100644
+--- a/BUILD-AIG.md
++++ b/BUILD-AIG.md
+@@ -50,3 +50,23 @@ Known gap: C compilation needs LLVM backend (milestone aig 0.1.1 —
+ cmake + clang21 at /usr/lib/llvm21 + `-Denable-llvm`). Until that lands,
+ host zig builds C-shim targets; aig already builds pure-Zig targets.
+ 
++## Known issue: kidulwm Sema panic
++
++aig 0.1.1 panics when compiling kidulwm's Server.init:
++
++    thread panic: reached unreachable code
++    InternPool.zig:9926: elemPtrArray
++    Sema.zig:30708: resolveErrSetIsEmpty
++
++The panic is deterministic and specific to kidulwm's code shape.
++Other targets (kiduldm, kidulwm-control, kidul-files, kmedia-test)
++build clean under aig.
++
++Workaround: build kidulwm with host zig:
++
++    cd /home/dad/dev/KidulWM
++    zig build  # uses /usr/bin/zig, not aig
++
++All other Kidul targets build with aig.

@@ -1,0 +1,33 @@
+diff --git a/src/Compilation/Config.zig b/src/Compilation/Config.zig
+index 3687db7b8e..a8c72b4a5d 100644
+--- a/src/Compilation/Config.zig
++++ b/src/Compilation/Config.zig
+@@ -363,6 +363,14 @@ pub fn resolve(options: Options) ResolveError!Config {
+         // Prefer LLVM for release builds.
+         if (root_optimize_mode != .Debug) break :b true;
+ 
++        // aig 0002 (paired with the use_lld flip below): glibc >= 2.39
++        // crt1.o carries .sframe R_X86_64_PC64 relocs the self-hosted
++        // linker rejects, so 0002 forces LLD for libc-linked x86_64 ELF
++        // builds. The LLD path asserts use_llvm (link.zig), so Debug
++        // builds on that path must also take the LLVM backend.
++        if (link_libc and target.ofmt == .elf and target.cpu.arch == .x86_64)
++            break :b true;
++
+         // load_dynamic_library standalone test not passing on this combination
+         // https://github.com/ziglang/zig/issues/24080
+         if (target.os.tag.isDarwin() and is_dyn_lib) break :b true;
+@@ -414,6 +422,13 @@ pub fn resolve(options: Options) ResolveError!Config {
+         // If we have no zig code to compile, no need for the self-hosted linker.
+         if (!options.have_zcu) break :b true;
+ 
++        // aig 0002: the self-hosted ELF linker cannot parse glibc >= 2.39
++        // crt1.o (.sframe sections carry R_X86_64_PC64 relocs it rejects).
++        // When linking libc for an x86_64 ELF target, default to LLD which
++        // handles .sframe correctly. Explicit -fno-lld still overrides.
++        if (link_libc and target.ofmt == .elf and target.cpu.arch == .x86_64)
++            break :b true;
++
+         // If we do have zig code, match the decision for whether to use the llvm backend,
+         // so that the llvm backend defaults to lld and the self-hosted backends do not.
+         break :b use_llvm;
