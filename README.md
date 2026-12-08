@@ -1,4 +1,25 @@
-![ZIG](https://ziglang.org/img/zig-logo-dynamic.svg)
+![AIg](assets/aig-logo.png)
+
+**AIg** is the Kidul Zig toolchain — Zig with Z swapped for A.
+
+A fork of Zig, pinned to the **0.17.0 release**, carrying our own `a/` namespace
+(inside `std`: `std.a.fs`, `std.a.img`, …) for the applications KidulWorks ships.
+The fork exists for one reason: more eyes on the compiler everything else stands on.
+
+ * **Build it** — [BUILD-AIG.md](BUILD-AIG.md): prerequisites, quick build, LLVM
+   build, and how to verify the `a/` namespace is live.
+ * **Licence** — [LICENSING.md](LICENSING.md): upstream Zig stays MIT and untouched;
+   the aig layer (the `a/` namespace, `build.zig` changes, `patches/`) is GPLv3.
+   Network organs keep AGPLv3 in their own repositories.
+ * **Upstream** — https://ziglang.org/
+
+Everything below is upstream Zig's own README, kept as it was written. For aig,
+`BUILD-AIG.md` is the page you want; pre-built binaries from ziglang.org are
+upstream Zig, not this fork.
+
+---
+
+## Upstream Zig's README
 
 A general-purpose programming language and toolchain for maintaining
 **robust**, **optimal**, and **reusable** software.
