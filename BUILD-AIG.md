@@ -46,6 +46,12 @@ how many people can see the thing at once.
 
 That is the whole quick path. It builds the compiler with the default backend.
 
+If the seed zig and aig are both 0.17.x they will share `~/.cache/zig` and fight over
+the same cache entries — the tell is a `builtin.zig had the wrong size ... overwriting`
+warning on every other build. Give aig its own cache once:
+
+    export ZIG_GLOBAL_CACHE_DIR=$HOME/.cache/zig-aig
+
 ## Full build, with LLVM
 
     ./patches/apply.sh        # aig layer on (idempotent)
