@@ -9,7 +9,7 @@ const Io = std.Io;
 const tests = @import("test/tests.zig");
 const DevEnv = @import("src/dev.zig").Env;
 
-const zig_version: std.SemanticVersion = .{ .major = 0, .minor = 17, .patch = 0 };
+const zig_version: std.SemanticVersion = .{ .major = 0, .minor = 17, .patch = 1 };
 const stack_size = 46 * 1024 * 1024;
 
 const IoMode = enum { threaded, evented };
@@ -183,6 +183,15 @@ pub fn build(b: *std.Build) !void {
             .blank_extensions = &[_][]const u8{
                 "test.zig",
             },
+        });
+
+        // aig: lib/std/a is a symlink to ../../a, and installDirectory copies files
+        // without following directory symlinks. Without this, the installed std has
+        // no a/ namespace while std.zig imports "a/a.zig" -> every compile fails.
+        b.installDirectory(.{
+            .source_dir = b.path("a"),
+            .install_dir = if (flat) .prefix else .lib,
+            .install_subdir = if (flat) "lib/std/a" else "zig/std/a",
         });
     }
 

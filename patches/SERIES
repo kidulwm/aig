@@ -1,0 +1,15 @@
+# aig patch series — applied in order by apply.sh
+# Format: filename, then # comment
+#
+# Pinned base: Zig 0.17.0 (tag afee4225358...). Re-based 2026-10-28.
+# Version: 0.17.1 — the fork guard bumps BOTH CMakeLists.txt (ZIG_VERSION_PATCH)
+#          and build.zig (zig_version) past the 0.17.0 ancestor tag; Zig refuses
+#          to build a fork whose version is not greater than the tag.
+#
+# ACTIVE (0.17.0):
+0001-std-expose-a-namespace.patch  # lib/std/std.zig: pub const a = @import("a/a.zig");
+#
+# OBSOLETE (0.16.0-only — archived, NOT applied to 0.17.0):
+0002-default-lld-x86_64-glibc-sframe.patch  # OBSOLETE: 0.17's rewritten linker links glibc>=2.39 .sframe clean (verified glibc 2.44, build-exe -lc exit 0)
+0003-kidulwm-sema-workaround.patch  # OBSOLETE: 0.16-only, SUPERSEDED by 0004 — kept for history
+0004-kidulwm-sema-resolved.patch  # OBSOLETE: 0.16-only sema panic, fix lived in kidulwm not aig
