@@ -4780,7 +4780,8 @@ fn docsCopyModule(
     while (try walker.next(io)) |entry| {
         switch (entry.kind) {
             .file => {
-                if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
+                if (!std.mem.endsWith(u8, entry.basename, ".zig") and
+                    !std.mem.endsWith(u8, entry.basename, ".aig")) continue;
                 if (std.mem.eql(u8, entry.basename, "test.zig")) continue;
                 if (std.mem.endsWith(u8, entry.basename, "_test.zig")) continue;
             },
@@ -7180,6 +7181,10 @@ pub fn classifyFileExt(filename: []const u8) FileExt {
     } else if (mem.endsWith(u8, filename, ".S")) {
         return .assembly_with_cpp;
     } else if (mem.endsWith(u8, filename, ".zig")) {
+        return .zig;
+    } else if (mem.endsWith(u8, filename, ".aig")) {
+        // AIg: our own sources carry the fork's extension. The language, the grammar and the codegen
+        // are Zig's; only the name on the file changes, so the frontend treats it as a Zig source.
         return .zig;
     } else if (hasStaticLibraryExt(filename)) {
         return .static_library;
