@@ -1,20 +1,22 @@
-![AIg](assets/aig-logo.png)
+![Kig](assets/aig-logo.png)
 
-**AIg** is the Kidul Zig toolchain — Zig with Z swapped for A.
+**Kig** is the Kidul Zig toolchain — Zig with Z swapped for K.
 
-A fork of Zig, pinned to the **0.17.0 release**, carrying our own `a/` namespace
+A fork of Zig, pinned to the **0.17.0 release**, carrying our own `k/` namespace
 (inside `std`: `std.k.fs`, `std.k.img`, …) for the applications KidulWorks ships.
+The compiler is `kig`, it takes `.kig` sources (`.aig` still accepted, and `.zig`,
+because the standard library is Zig's), and it installs to `kig-out/`.
 The fork exists for one reason: more eyes on the compiler everything else stands on.
 
- * **Build it** — [BUILD-AIG.md](BUILD-AIG.md): prerequisites, quick build, LLVM
-   build, and how to verify the `a/` namespace is live.
+ * **Build it** — [BUILD-KIG.md](BUILD-KIG.md): prerequisites, quick build, LLVM
+   build, and how to verify the `k/` namespace is live.
  * **Licence** — [LICENSING.md](LICENSING.md): upstream Zig stays MIT and untouched;
-   the aig layer (the `a/` namespace, `build.zig` changes, `patches/`) is GPLv3.
+   the Kig layer (the `k/` namespace, `build.zig` changes, `patches/`) is GPLv3.
    Network organs keep AGPLv3 in their own repositories.
  * **Upstream** — https://ziglang.org/
 
-Everything below is upstream Zig's own README, kept as it was written. For aig,
-`BUILD-AIG.md` is the page you want; pre-built binaries from ziglang.org are
+Everything below is upstream Zig's own README, kept as it was written. For Kig,
+`BUILD-KIG.md` is the page you want; pre-built binaries from ziglang.org are
 upstream Zig, not this fork.
 
 ---

@@ -23,7 +23,7 @@ export ZIG_LOCAL_CACHE_DIR="$PWD/zig-local-cache"
 cc -o bootstrap bootstrap.c
 ./bootstrap
 ./zig2 build -Dno-lib
-./zig-out/bin/zig test test/behavior.zig
+./kig-out/bin/kig test test/behavior.zig
 
 mkdir -p build-release
 cd build-release
