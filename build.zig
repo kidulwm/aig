@@ -362,10 +362,12 @@ pub fn build(b: *std.Build) !void {
         // not, so the flag always dies at "unable to build libunwind:
         // ZigCompilerNotBuiltWithLLVMExtensions" -- after a long link attempt. Say it at second one
         // rather than letting the linker say it at minute twenty.
-        std.log.warn("-Denable-llvm needs a seed built WITH LLVM extensions, and no compiler in this "
-        ++ "tree has them (zig-out/bin/aig, kig-out/bin/kig), so this build will die at "
-        ++ "\"unable to build libunwind: ZigCompilerNotBuiltWithLLVMExtensions\". Ship without the flag "
-        ++ "(kig covers build/cc/run/fmt) or seed from an official binary of the matching version.", .{});
+        // -Denable-llvm needs a seed with LLVM extensions compiled in. An ARO-only seed dies here,
+        // twenty minutes into a link, with "unable to build libunwind". The official binary works:
+        //   ZIG_GLOBAL_CACHE_DIR=$HOME/.cache/zig-seed ~/dev/tools/zig-0.17.0/zig build -Denable-llvm ...
+        // and the result links libLLVM.so.22.1 -- that is the compiler we ship.
+        std.log.warn("-Denable-llvm needs a seed WITH LLVM extensions; an ARO-only seed dies at libunwind. "
+        ++ "Use the official binary: ~/dev/tools/zig-0.17.0/zig (verified seed, produces the shipped kig).", .{});
 
         const cmake_cfg = if (static_llvm) null else blk: {
             const io = b.graph.io;
