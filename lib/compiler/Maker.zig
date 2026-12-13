@@ -671,7 +671,7 @@ pub fn main(init: process.Init.Minimal) !void {
         .sub_path = cwd_relative,
     } else .{
         .root_dir = graph.build_root_directory,
-        .sub_path = "zig-out",
+        .sub_path = "kig-out", // Kig: the build installs to kig-out, not zig-out
     };
 
     // These three overrides are meant to be relative to the install prefix,

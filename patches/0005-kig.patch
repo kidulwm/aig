@@ -1,0 +1,167 @@
+From: B&B <bnb@ratukidultech.com>
+Subject: [PATCH 0005] kig: the language is Kig, the extension is .kig, the namespace is k
+
+The layer, as applied in this tree:
+
+  * the namespace moves a/ -> k/ (and the lib/std/a symlink becomes lib/std/k), so std.zig reads
+    `pub const k = @import("k/k.kig");` and the build guard in every Kidul repo is
+    `!@hasDecl(std, "k")` -> "build refused: not Kig";
+  * the compiler accepts .kig everywhere it gates on an extension, and keeps accepting .aig as the
+    legacy name so a tree swept by the first name still builds, and .zig because the standard library
+    and these sources are still Zig's;
+  * the artefact is named kig and the build installs to kig-out (lib/compiler/Maker.zig).
+
+Why the rename, and why the K: kidulgames/docs/law/KIG.md section 5. The one-line version is that aig
+recorded a mechanism ("zig with z swapped for a") and the house records identity; a base language that
+everything else sits on should read as ours.
+
+The five gating sites, for the next person:
+  src/Compilation.zig    identifyFileExt      .kig -> .zig
+  src/Zcu.zig            modeFromPath         .kig -> .zig   (without this an .kig ROOT fails with
+                                                              "no module named 'root'")
+  src/Zcu/PerThread.zig  import-as-file       .kig counts
+  src/Zcu/PerThread.zig  import-of-module     .kig counts
+  src/fmt.zig, src/Compilation.zig            directory scans include .kig
+
+Renames (not in this text diff): a/*.zig -> k/*.kig, lib/std/a -> lib/std/k.
+
+diff --git a/README.md b/README.md
+index 05aece9d09..7197266c2e 100644
+--- a/README.md
++++ b/README.md
+@@ -3,7 +3,7 @@
+ **AIg** is the Kidul Zig toolchain — Zig with Z swapped for A.
+ 
+ A fork of Zig, pinned to the **0.17.0 release**, carrying our own `a/` namespace
+-(inside `std`: `std.a.fs`, `std.a.img`, …) for the applications KidulWorks ships.
++(inside `std`: `std.k.fs`, `std.k.img`, …) for the applications KidulWorks ships.
+ The fork exists for one reason: more eyes on the compiler everything else stands on.
+ 
+  * **Build it** — [BUILD-AIG.md](BUILD-AIG.md): prerequisites, quick build, LLVM
+diff --git a/build.zig b/build.zig
+index af0c2c5153..583c102e26 100644
+--- a/build.zig
++++ b/build.zig
+@@ -185,13 +185,13 @@ pub fn build(b: *std.Build) !void {
+             },
+         });
+ 
+-        // aig: lib/std/a is a symlink to ../../a, and installDirectory copies files
++        // kig: lib/std/k is a symlink to ../../k, and installDirectory copies files
+         // without following directory symlinks. Without this, the installed std has
+-        // no a/ namespace while std.zig imports "a/a.zig" -> every compile fails.
++        // no k namespace while std.zig imports "k/k.kig" -> every compile fails.
+         b.installDirectory(.{
+-            .source_dir = b.path("a"),
++            .source_dir = b.path("k"),
+             .install_dir = if (flat) .prefix else .lib,
+-            .install_subdir = if (flat) "lib/std/a" else "zig/std/a",
++            .install_subdir = if (flat) "lib/std/k" else "zig/std/k",
+         });
+     }
+ 
+@@ -912,7 +912,7 @@ fn addCompilerMod(b: *std.Build, options: AddCompilerModOptions) *std.Build.Modu
+ 
+ fn addCompilerStep(b: *std.Build, options: AddCompilerModOptions) *std.Build.Step.Compile {
+     const exe = b.addExecutable(.{
+-        .name = "zig",
++        .name = "kig",
+         // This number should never be raised. If the value is exceeded, then
+         // it is considered a bug in the Zig project that building the
+         // compiler takes more than 8G of memory.
+diff --git a/lib/compiler/Maker.zig b/lib/compiler/Maker.zig
+index 12df472dea..cd6b1b9819 100644
+--- a/lib/compiler/Maker.zig
++++ b/lib/compiler/Maker.zig
+@@ -671,7 +671,7 @@ pub fn main(init: process.Init.Minimal) !void {
+         .sub_path = cwd_relative,
+     } else .{
+         .root_dir = graph.build_root_directory,
+-        .sub_path = "zig-out",
++        .sub_path = "kig-out", // Kig: the build installs to kig-out, not zig-out
+     };
+ 
+     // These three overrides are meant to be relative to the install prefix,
+diff --git a/lib/std/std.zig b/lib/std/std.zig
+index 0a4fb77b6a..532ad99d5e 100644
+--- a/lib/std/std.zig
++++ b/lib/std/std.zig
+@@ -1,5 +1,5 @@
+ // aig: a-namespace stdlib extensions (Kidul toolchain additions)
+-pub const a = @import("a/a.zig");
++pub const k = @import("k/k.kig");
+ 
+ pub const AutoHashMap = hash_map.AutoHashMap;
+ pub const AutoHashMapUnmanaged = hash_map.AutoHashMapUnmanaged;
+diff --git a/src/Compilation.zig b/src/Compilation.zig
+index 3821505b9f..6022019a87 100644
+--- a/src/Compilation.zig
++++ b/src/Compilation.zig
+@@ -4781,6 +4781,7 @@ fn docsCopyModule(
+         switch (entry.kind) {
+             .file => {
+                 if (!std.mem.endsWith(u8, entry.basename, ".zig") and
++                    !std.mem.endsWith(u8, entry.basename, ".kig") and
+                     !std.mem.endsWith(u8, entry.basename, ".aig")) continue;
+                 if (std.mem.eql(u8, entry.basename, "test.zig")) continue;
+                 if (std.mem.endsWith(u8, entry.basename, "_test.zig")) continue;
+@@ -7182,7 +7183,7 @@ pub fn classifyFileExt(filename: []const u8) FileExt {
+         return .assembly_with_cpp;
+     } else if (mem.endsWith(u8, filename, ".zig")) {
+         return .zig;
+-    } else if (mem.endsWith(u8, filename, ".aig")) {
++    } else if (mem.endsWith(u8, filename, ".kig") or mem.endsWith(u8, filename, ".aig")) {
+         // AIg: our own sources carry the fork's extension. The language, the grammar and the codegen
+         // are Zig's; only the name on the file changes, so the frontend treats it as a Zig source.
+         return .zig;
+diff --git a/src/Zcu.zig b/src/Zcu.zig
+index 2e337d2b0a..703c6df995 100644
+--- a/src/Zcu.zig
++++ b/src/Zcu.zig
+@@ -1062,7 +1062,7 @@ pub const File = struct {
+     pub fn modeFromPath(path: []const u8) ?Ast.Mode {
+         if (std.mem.endsWith(u8, path, ".zon")) {
+             return .zon;
+-        } else if (std.mem.endsWith(u8, path, ".zig") or std.mem.endsWith(u8, path, ".aig")) {
++        } else if (std.mem.endsWith(u8, path, ".zig") or std.mem.endsWith(u8, path, ".kig") or std.mem.endsWith(u8, path, ".aig")) {
+             // AIg: our own sources carry the fork's extension; the language is Zig's.
+             return .zig;
+         } else {
+diff --git a/src/Zcu/PerThread.zig b/src/Zcu/PerThread.zig
+index 4f4ff58218..e7406ea9eb 100644
+--- a/src/Zcu/PerThread.zig
++++ b/src/Zcu/PerThread.zig
+@@ -2391,7 +2391,11 @@ pub fn discoverImport(
+     const io = comp.io;
+     const gpa = comp.gpa;
+ 
+-    if (!mem.endsWith(u8, import_string, ".zig") and !mem.endsWith(u8, import_string, ".aig") and !mem.endsWith(u8, import_string, ".zon")) {
++    if (!mem.endsWith(u8, import_string, ".zig") and
++        !mem.endsWith(u8, import_string, ".kig") and
++        !mem.endsWith(u8, import_string, ".aig") and
++        !mem.endsWith(u8, import_string, ".zon"))
++    {
+         return .module;
+     }
+ 
+@@ -2478,6 +2482,7 @@ pub fn doImport(
+         }
+     }
+     if (!std.mem.endsWith(u8, import_string, ".zig") and
++        !std.mem.endsWith(u8, import_string, ".kig") and
+         !std.mem.endsWith(u8, import_string, ".aig") and
+         !std.mem.endsWith(u8, import_string, ".zon"))
+     {
+diff --git a/src/fmt.zig b/src/fmt.zig
+index 26a6b3e9e6..196ed834fa 100644
+--- a/src/fmt.zig
++++ b/src/fmt.zig
+@@ -254,7 +254,7 @@ fn fmtPathDir(
+ 
+         if (mem.startsWith(u8, entry.name, ".")) continue;
+ 
+-        if (is_dir or entry.kind == .file and (mem.endsWith(u8, entry.name, ".zig") or mem.endsWith(u8, entry.name, ".aig") or mem.endsWith(u8, entry.name, ".zon"))) {
++        if (is_dir or entry.kind == .file and (mem.endsWith(u8, entry.name, ".zig") or mem.endsWith(u8, entry.name, ".kig") or std.mem.endsWith(u8, entry.name, ".aig") or mem.endsWith(u8, entry.name, ".zon"))) {
+             const full_path = try fs.path.join(fmt.gpa, &[_][]const u8{ file_path, entry.name });
+             defer fmt.gpa.free(full_path);
+ 

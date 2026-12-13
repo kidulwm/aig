@@ -7,7 +7,8 @@
 #          to build a fork whose version is not greater than the tag.
 #
 # ACTIVE (0.17.0):
-0001-std-expose-a-namespace.patch  # lib/std/std.zig: pub const a = @import("a/a.zig");
+0001-std-expose-a-namespace.patch  # lib/std/std.zig: pub const a = @import("a/a.zig");  [superseded by 0005: k/k.kig]
+0005-kig.patch  # .kig extension + k namespace + kig artefact (the .aig -> .kig layer)
 #
 # OBSOLETE (0.16.0-only — archived, NOT applied to 0.17.0):
 0002-default-lld-x86_64-glibc-sframe.patch  # OBSOLETE: 0.17's rewritten linker links glibc>=2.39 .sframe clean (verified glibc 2.44, build-exe -lc exit 0)

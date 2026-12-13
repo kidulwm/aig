@@ -1,0 +1,24 @@
+kig: the language is Kig — .kig extension, k namespace, kig artefact
+
+The layer, applied here and recorded in patches/0005-kig.patch:
+
+  namespace   a/ -> k/  (lib/std/a symlink -> lib/std/k), std.zig reads
+              pub const k = @import("k/k.kig");  build guard is !@hasDecl(std, "k")
+  extension   .kig accepted at all five gating sites; .aig kept as the legacy name so a tree
+              swept by the first name still builds; .zig kept because the standard library and
+              these sources are Zig's
+  artefact    the exe is kig, the build installs to kig-out (lib/compiler/Maker.zig)
+
+Both binaries were built with the seed (/home/dad/dev/tools/zig-0.17.0) because the LLVM-less
+self-build cannot compile libunwind's C: ZigCompilerNotBuiltWithLLVMExtensions. The chain that works
+is seed -> LLVM build; the LLVM-less binary is a dead end for anything that emits C objects, which
+is how W13-surface broke.
+
+Verified with the artefact this commit builds:
+  kig version                        0.17.1-dev.6
+  kig run x.kig (uses std.k)         ok
+  kig cc x.c && ./x                  ok
+  16 KSD repos + kidulgames sub-builds  built (see kidulgames W22 commit)
+
+Why the K, and why now: kidulgames/docs/law/KIG.md section 5. aig recorded a mechanism ("zig with z
+swapped for a"); the house records identity, and a base everything sits on should read as ours.

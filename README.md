@@ -3,7 +3,7 @@
 **AIg** is the Kidul Zig toolchain — Zig with Z swapped for A.
 
 A fork of Zig, pinned to the **0.17.0 release**, carrying our own `a/` namespace
-(inside `std`: `std.a.fs`, `std.a.img`, …) for the applications KidulWorks ships.
+(inside `std`: `std.k.fs`, `std.k.img`, …) for the applications KidulWorks ships.
 The fork exists for one reason: more eyes on the compiler everything else stands on.
 
  * **Build it** — [BUILD-AIG.md](BUILD-AIG.md): prerequisites, quick build, LLVM

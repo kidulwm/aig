@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// k namespace - Kidul stdlib extensions (Kig)
+// Import: const k = @import("k");
+pub const fs = @import("fs.kig");
+pub const img = @import("img.kig");

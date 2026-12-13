@@ -185,13 +185,13 @@ pub fn build(b: *std.Build) !void {
             },
         });
 
-        // aig: lib/std/a is a symlink to ../../a, and installDirectory copies files
+        // kig: lib/std/k is a symlink to ../../k, and installDirectory copies files
         // without following directory symlinks. Without this, the installed std has
-        // no a/ namespace while std.zig imports "a/a.zig" -> every compile fails.
+        // no k namespace while std.zig imports "k/k.kig" -> every compile fails.
         b.installDirectory(.{
-            .source_dir = b.path("a"),
+            .source_dir = b.path("k"),
             .install_dir = if (flat) .prefix else .lib,
-            .install_subdir = if (flat) "lib/std/a" else "zig/std/a",
+            .install_subdir = if (flat) "lib/std/k" else "zig/std/k",
         });
     }
 
@@ -912,7 +912,7 @@ fn addCompilerMod(b: *std.Build, options: AddCompilerModOptions) *std.Build.Modu
 
 fn addCompilerStep(b: *std.Build, options: AddCompilerModOptions) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
-        .name = "zig",
+        .name = "kig",
         // This number should never be raised. If the value is exceeded, then
         // it is considered a bug in the Zig project that building the
         // compiler takes more than 8G of memory.

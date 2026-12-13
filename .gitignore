@@ -17,3 +17,5 @@ zig-out/
 /build-*/
 /docgen_tmp/
 zig-out-debug/
+kig-out/
+aig-out/
