@@ -358,6 +358,15 @@ pub fn build(b: *std.Build) !void {
     exe_options.addOption([:0]const u8, "version", version);
 
     if (enable_llvm) {
+        // The seed that builds THIS compiler must itself have LLVM extensions compiled in. Ours does
+        // not, so the flag always dies at "unable to build libunwind:
+        // ZigCompilerNotBuiltWithLLVMExtensions" -- after a long link attempt. Say it at second one
+        // rather than letting the linker say it at minute twenty.
+        std.log.warn("-Denable-llvm needs a seed built WITH LLVM extensions, and no compiler in this "
+        ++ "tree has them (zig-out/bin/aig, kig-out/bin/kig), so this build will die at "
+        ++ "\"unable to build libunwind: ZigCompilerNotBuiltWithLLVMExtensions\". Ship without the flag "
+        ++ "(kig covers build/cc/run/fmt) or seed from an official binary of the matching version.", .{});
+
         const cmake_cfg = if (static_llvm) null else blk: {
             const io = b.graph.io;
             const cwd: Io.Dir = .cwd();
