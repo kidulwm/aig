@@ -149,7 +149,7 @@ so the fork pins the RELEASE tag, never a moving branch.
 ## Build status
 
 **Works today**: pure-Zig AND C compilation with the LLVM backend (LLVM 22.x), verified by a
-from-scratch build in an empty tree — no `zig-out`, no `aig-out`, one official seed — producing
+from-scratch build in an empty tree — no `kig-out`, no `aig-out`, one official seed — producing
 `kig-out/bin/kig` that links `libLLVM.so.22.1` and compiles a `-fllvm` probe. Drop-in verified against
 real Kidul applications: a window-manager tree and a file browser both build clean.
 
