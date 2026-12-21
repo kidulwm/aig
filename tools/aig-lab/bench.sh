@@ -13,14 +13,14 @@
 #
 # Rules the bench keeps:
 #   - the jail is a `git archive` of the ref: no .git, no build debris, no way for an experiment to
-#     reach into /home/dad/dev/aig.
+#     reach into the dev tree.
 #   - the pinned compiler is never rebuilt here and never overwritten.
 #   - every jail is wiped on pass. A failure keeps its jail and prints the path, because the tree is
 #     the evidence.
 set -u
-AIG=${AIG:-/home/dad/dev/aig}
+AIG=${AIG:-$HOME/dev/aig}
 KIG=${KIG:-$AIG/kig-out/bin/kig}
-BENCH=${BENCH:-/home/dad/lab-bench}
+BENCH=${BENCH:-$HOME/lab-bench}
 [ $# -ge 1 ] || { echo "usage: $0 <ref> [--canary REPO ...] [--keep]" >&2; exit 2; }
 ref=$1; shift
 keep=0; canaries=()
@@ -61,14 +61,26 @@ else
 fi
 
 # ---- tier 3: real repos still build ---------------------------------------------------------------
+# `kig build` HAS NO --zig-lib-dir (only build-exe does), and Zig finds std at the EXE's ../lib/zig.
+# So the canary runs a BUNDLE: a copy of the pinned compiler beside a symlink to the branch's lib.
+# Copy, not symlink, for the binary — /proc/self/exe resolves the symlink back to the pinned tree and
+# the bundle would silently use the WRONG std, which is the exact failure this tier exists to catch.
+mkdir -p "$out/compiler/bin" "$out/compiler/lib"
+cp -f "$KIG" "$out/compiler/bin/kig" || { say "CANARY SKIP  could not copy the compiler"; canaries=(); }
+ln -sfn "$jail/lib" "$out/compiler/lib/zig"
+krun="$out/compiler/bin/kig"
+if [ ${#canaries[@]} -gt 0 ] && ! "$krun" version > /dev/null 2>&1; then
+  say "CANARY FAIL  the bundled compiler does not run"; fail=1; canaries=()
+fi
+
 for repo in "${canaries[@]}"; do
-  src="/home/dad/dev/$repo"
+  src="$HOME/dev/$repo"
   [ -f "$src/build.zig" ] || { say "CANARY $repo  SKIP (no build.zig)"; continue; }
   dst="$jail/canary/$repo"
   mkdir -p "$dst"
   git -C "$src" archive HEAD | tar -x -C "$dst" || { say "CANARY $repo  SKIP (archive failed)"; continue; }
-  if ( cd "$dst" && ZIG_GLOBAL_CACHE_DIR="$out/gc-$repo" "$KIG" build \
-         --zig-lib-dir "$jail/lib" --cache-dir "$out/lc-$repo" ) > "$out/$repo.log" 2>&1; then
+  if ( cd "$dst" && ZIG_GLOBAL_CACHE_DIR="$out/gc-$repo" "$krun" build \
+         --cache-dir "$out/lc-$repo" ) > "$out/$repo.log" 2>&1; then
     say "CANARY $repo  PASS  builds against this branch's lib"
   else
     say "CANARY $repo  FAIL"; grep -a -m3 -E 'error' "$out/$repo.log" | sed 's/^/       /'; fail=1
@@ -78,7 +90,7 @@ done
 
 # ---- --full: bootstrap the compiler from the branch (nightly, not per-push) ----------------------
 if [ "${AIG_BENCH_FULL:-0}" = "1" ]; then
-  seed=${SEED:-/home/dad/dev/tools/zig-0.17.0/zig}
+  seed=${SEED:-$HOME/dev/tools/zig-0.17.0/zig}
   conf=$AIG/build-llvm/config.h
   if [ ! -x "$seed" ] || [ ! -f "$conf" ]; then
     say "FULL   SKIP  needs a seed compiler ($seed) and $conf"
