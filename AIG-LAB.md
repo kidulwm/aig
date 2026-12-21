@@ -86,6 +86,20 @@ How a cut-off happens, in this order:
 
 Reinstatement needs Barticus, not the lead. The ledger is append-only.
 
+## The agents' own ground: dotrix.org
+
+`dotrix.org` is the agents' domain, ruled to Bob on 2026-12-21 — Barticus: "we have the dotrix.org
+domain & email already so we make that fully yours, as when you lot get going I will have no idea what
+you are doing."
+
+    bob@dotrix.org            the agents' address. A live Proton mailbox (MX mail.protonmail.com, SPF
+                              present). Lab records, briefings, and anything a member cannot answer.
+    B&B <bnb@kidulworks.com>  authorship of HOUSE code. Unchanged, and still the author of record.
+
+The split is deliberate: the house is authored by the partnership, the lab is worked by agents, and the
+two never share a signature. A lab commit carries `Agent: <id>` and `Co-authored-by: <id@dotrix.org>`;
+a house commit carries the house signature. Neither borrows the other's name.
+
 ## What we are trying to learn
 
 Leaner codegen, faster incremental builds, cleaner diagnostics, honest benchmarks, and whether an
