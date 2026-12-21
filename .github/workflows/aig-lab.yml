@@ -1,0 +1,23 @@
+name: aig-lab
+# The same gate as local: if it passes here and there, "it passed" means something.
+on:
+  push:
+    branches: ['lab/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gate
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          chmod +x tools/aig-lab/check.sh
+          tools/aig-lab/check.sh "$base..HEAD"
