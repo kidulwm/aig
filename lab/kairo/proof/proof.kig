@@ -28,6 +28,8 @@ const PIN_FLAT_MAX: u32 = 7;
 const PIN_FLAT_PX: usize = 96; // measured 88
 const PIN_CURVE_MAX: u32 = 12;
 const PIN_CURVE_PX: usize = 320; // measured 253
+const PIN_RECT_MAX: u32 = 0; // C1: an axis-aligned opaque rect must be BYTE-IDENTICAL
+const PIN_RECT_PX: usize = 0;
 const PIN_FILL_RATIO: f64 = 6.0; // measured 3.1x; 6.0 catches a 2x regression
 const PIN_BLIT_RATIO: f64 = 1.0; // measured 0.33x: a blit may never be slower than cairo
 
@@ -281,6 +283,7 @@ const Delta = struct {
     max: u32 = 0,
     mean: f64 = 0,
     over2: usize = 0,
+    over0: usize = 0, // differing at ALL: the C1 gate (no AA exists to differ by a little)
     px_total: usize = 0,
 };
 
@@ -305,6 +308,7 @@ fn diff(a: Img, b: Img) Delta {
             }
             if (worst > d.max) d.max = worst;
             if (worst > 2) d.over2 += 1;
+            if (worst > 0) d.over0 += 1;
             acc += sum;
         }
     }
@@ -346,6 +350,29 @@ pub fn main() void {
     c.cairo_destroy(cr2);
     c.cairo_surface_flush(s_ref);
     img_kig.fillOpaque(bg);
+
+    // ── 1b. C1 — an OPAQUE AXIS-ALIGNED RECT on integer bounds. No antialiasing exists to differ, so the
+    // gate is 0-diff, byte for byte. Odd coordinates on purpose (37/41/250/208): a round number hides an
+    // off-by-one in span rounding, and this is the test that would have to catch it.
+    img_ref.fillOpaque(bg);
+    img_kig.fillOpaque(bg);
+    const qx0: f64 = 37.0;
+    const qy0: f64 = 41.0;
+    const qx1: f64 = 250.0;
+    const qy1: f64 = 208.0;
+    c.cairo_new_path(cr);
+    c.cairo_rectangle(cr, qx0, qy0, qx1 - qx0, qy1 - qy0);
+    c.cairo_set_source_rgba(cr, 196.0 / 255.0, 210.0 / 255.0, 190.0 / 255.0, 1.0);
+    c.cairo_fill(cr);
+    c.cairo_surface_flush(s_ref);
+    var p_rect = Poly{};
+    p_rect.add(qx0, qy0);
+    p_rect.add(qx1, qy0);
+    p_rect.add(qx1, qy1);
+    p_rect.add(qx0, qy1);
+    fillPoly(img_kig, rowbuf[0..], &p_rect, ink);
+    const d_rect = diff(img_ref, img_kig);
+    std.debug.print("C1 RECT  max {d}  differing {d} of {d}\n", .{ d_rect.max, d_rect.over0, d_rect.px_total });
 
     // ── 2. the straight-edged house shape: the honest parity candidate ──
     var pc = Poly{};
@@ -481,6 +508,16 @@ pub fn main() void {
     if (d_curve.over2 > PIN_CURVE_PX) {
         fails += 1;
         std.debug.print("FAIL parity-curve-px: {d} > {d}\n", .{ d_curve.over2, PIN_CURVE_PX });
+    }
+    checks += 1;
+    if (d_rect.max > PIN_RECT_MAX) {
+        fails += 1;
+        std.debug.print("FAIL c1-rect-max: {d} > {d} (no AA exists — this must be 0)\n", .{ d_rect.max, PIN_RECT_MAX });
+    }
+    checks += 1;
+    if (d_rect.over0 > PIN_RECT_PX) {
+        fails += 1;
+        std.debug.print("FAIL c1-rect-px: {d} > {d}\n", .{ d_rect.over0, PIN_RECT_PX });
     }
     checks += 1;
     if (ratios_ok > PIN_FILL_RATIO) {
