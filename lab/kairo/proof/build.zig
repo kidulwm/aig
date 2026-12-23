@@ -15,7 +15,9 @@ pub fn build(b: *std.Build) void {
     });
     // STAGE A: the oracle is OURS and pinned — cairo 1.18.6 + pixman 0.46.4 built static from the
     // release tarballs, image backend only. No system cairo, no libpng, no freetype, no fontconfig.
-    const ORACLE = "/home/dad/dev/aig/lab/kairo/oracle/inst";
+    // Relative to this build root, so the tree carries no absolute home path (a published repo must not
+    // name an account). Override with -Doracle=<prefix> when the oracle lives elsewhere.
+    const ORACLE = b.option([]const u8, "oracle", "prefix of the vendored cairo/pixman oracle") orelse "../oracle/inst";
 
     const exe = b.addExecutable(.{
         .name = "proof",
@@ -29,8 +31,8 @@ pub fn build(b: *std.Build) void {
     });
     exe.root_module.linkSystemLibrary("c", .{});
     exe.root_module.linkSystemLibrary("m", .{});
-    exe.root_module.addObjectFile(.{ .cwd_relative = ORACLE ++ "/lib/libcairo.a" });
-    exe.root_module.addObjectFile(.{ .cwd_relative = ORACLE ++ "/lib/libpixman-1.a" });
+    exe.root_module.addObjectFile(b.path(b.fmt("{s}/lib/libcairo.a", .{ORACLE})));
+    exe.root_module.addObjectFile(b.path(b.fmt("{s}/lib/libpixman-1.a", .{ORACLE})));
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
