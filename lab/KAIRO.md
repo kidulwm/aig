@@ -184,6 +184,12 @@ pixels differ. The oracle is now pinned by its version AND by a hash of its own 
 different flags is caught by the same test that catches a wrong version; both pins negative-tested
 (wrong version -> exit 1; one nibble off -> exit 1).
 
+**And it was carried to the target the same night.** The bench binary was copied into the KSD drive's
+tree and run chrooted into that rootfs: reference frame hash `0xbdace988668ea27d`, all fifteen checks
+green, every parity figure identical to the host's. The drive was mounted read-write only long enough to
+place and remove that one file, and returned to read-only — and a full 3.2G backup of the rootfs was
+taken first, so the experiment could not hurt what it tested.
+
 Still open from this stage's text, and deliberately so: the four app harnesses (`usersbar-test`,
 `home-test`, `chrome-test`, `eyes-test`) behind `-Dkairo`. They belong with the landing, not with the
 oracle — the oracle's job was to stop being someone else's library, and it has.
