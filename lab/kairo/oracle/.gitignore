@@ -1,0 +1,3 @@
+# build products: the recipe is tracked, the kitchen is not
+src/
+inst/

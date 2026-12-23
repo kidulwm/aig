@@ -175,6 +175,19 @@ SVG, X11, quartz, script, tee). Sha recorded in the repo. Link the existing harn
 **GATE:** output differs from system cairo by **zero pixels** — and it must FAIL first (force a wrong
 default, watch a pixel move), so the gate is known to be live.
 
+**STATUS 2026-12-23 — DONE, and the gate was proven directly.** Vendored as specified: cairo 1.18.6 +
+pixman 0.46.4 static, image backend only, tarball sha256 in the repo, recipe in
+`lab/kairo/oracle/README.md`. The proof is the strong form: the same bench built TWICE — once against
+system cairo (`ldd` shows libcairo), once against the vendored archive (`ldd` shows no cairo at all) —
+produces the SAME reference frame, FNV-1a `0xbdace988668ea27d`, and 15/15 checks green both times. Zero
+pixels differ. The oracle is now pinned by its version AND by a hash of its own output, so a rebuild with
+different flags is caught by the same test that catches a wrong version; both pins negative-tested
+(wrong version -> exit 1; one nibble off -> exit 1).
+
+Still open from this stage's text, and deliberately so: the four app harnesses (`usersbar-test`,
+`home-test`, `chrome-test`, `eyes-test`) behind `-Dkairo`. They belong with the landing, not with the
+oracle — the oracle's job was to stop being someone else's library, and it has.
+
 ### Stage B — THE HOUSE LAYER (v1's Stage C; still cheap)
 `kairo_surface_create_dmabuf`, `kairo_paint_glass`, `kairo_glyph_dots` — the three asks from v1 §2 the
 house already had and no library would answer.

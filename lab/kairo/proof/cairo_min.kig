@@ -19,6 +19,7 @@ pub extern fn cairo_image_surface_get_width(s: *cairo_surface_t) c_int;
 pub extern fn cairo_image_surface_get_height(s: *cairo_surface_t) c_int;
 pub extern fn cairo_surface_destroy(s: *cairo_surface_t) void;
 pub extern fn cairo_surface_flush(s: *cairo_surface_t) void;
+pub extern fn cairo_version_string() [*:0]const u8;
 pub extern fn cairo_surface_write_to_png(s: *cairo_surface_t, path: [*:0]const u8) c_int;
 
 pub extern fn cairo_create(s: *cairo_surface_t) ?*cairo_t;

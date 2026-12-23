@@ -35,6 +35,8 @@ const PIN_C2_MAX: u32 = 0; // C2 exact geometry (integer + fractional chamfer): 
 const PIN_C2_PX: usize = 0;
 const PIN_ODD_MAX: u32 = 184; // C2 irrational geometry (64-gon): a crossing can land inside cairo's 24.8
 const PIN_ODD_PX: usize = 4; // fixed-point whisker of a sample centre. We do not chase its quantiser.
+const PIN_ORACLE_VER = "1.18.6"; // the vendored ruler's own version
+const PIN_FRAME_HASH: u64 = 0xbdace988668ea27d; // the vendored oracle's own output, measured once
 const PIN_GLASS_MAX: u32 = 8; // C3a: a translucent fill is two roundings (coverage x alpha), not one
 const PIN_GLASS_PX: usize = 400;
 const PIN_DAMAGE: u32 = 0; // C3b: a fill may not touch a pixel outside its own bbox
@@ -83,6 +85,43 @@ const Poly = struct {
         }
     }
 };
+
+// A diagnostic dump, in our own hands: the oracle is built without libpng, so a PNG writer would be the
+// only reason to drag that dependency back in. PPM needs nothing.
+// THE ORACLE'S OWN GATE. A pin that only names a version number can be fooled by a rebuild; a pin on the
+// BYTES the oracle produces cannot. If the ruler ever moves, this number moves first.
+fn frameHash(img: Img) u64 {
+    var h: u64 = 0xcbf29ce484222325;
+    const n = @as(usize, img.w) * @as(usize, img.h) * 4;
+    var i: usize = 0;
+    while (i < n) : (i += 1) {
+        h ^= img.px[i];
+        h *%= 0x100000001b3;
+    }
+    return h;
+}
+
+fn dumpPPM(img: Img, path: [:0]const u8) void {
+    const f = std.c.fopen(path.ptr, "wb") orelse return;
+    defer _ = std.c.fclose(f);
+    var hdr: [64]u8 = undefined;
+    const hs = std.fmt.bufPrint(&hdr, "P6\n{d} {d}\n255\n", .{ img.w, img.h }) catch return;
+    _ = std.c.fwrite(hs.ptr, 1, hs.len, f);
+    var px3: [3]u8 = undefined;
+    var y: u32 = 0;
+    while (y < img.h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < img.w) : (x += 1) {
+            const p = img.at(x, y);
+            const a: u32 = img.px[p + 3];
+            // buffer bytes are B,G,R,A (little-endian ARGB32); PPM wants R,G,B, un-premultiplied
+            px3[0] = if (a == 0) 0 else @intCast(@min(@as(u32, 255), (@as(u32, img.px[p + 2]) * 255) / a));
+            px3[1] = if (a == 0) 0 else @intCast(@min(@as(u32, 255), (@as(u32, img.px[p + 1]) * 255) / a));
+            px3[2] = if (a == 0) 0 else @intCast(@min(@as(u32, 255), (@as(u32, img.px[p]) * 255) / a));
+            _ = std.c.fwrite(&px3, 1, 3, f);
+        }
+    }
+}
 
 fn copyInto(dst: Img, src: Img) void {
     const n = @as(usize, src.w) * @as(usize, src.h);
@@ -481,6 +520,7 @@ pub fn main() void {
     // differently: straight sides plus 45-degree corners, the same at a fractional origin, and a 64-gon.
     var outside: u32 = 0;
     var glass_max: u32 = 0;
+    var oracle_hash: u64 = 0;
     var glass_px: usize = 0;
     var c2_exact_max: u32 = 0;
     var c2_exact_px: usize = 0;
@@ -612,8 +652,10 @@ pub fn main() void {
         "CHAMFER  max {d}  mean {d:.3}  px>2 {d} of {d} ({d:.3}%)\n",
         .{ d_flat.max, d_flat.mean, d_flat.over2, d_flat.px_total, 100.0 * @as(f64, @floatFromInt(d_flat.over2)) / @as(f64, @floatFromInt(d_flat.px_total)) },
     );
-    _ = c.cairo_surface_write_to_png(s_ref, "/tmp/proof-chamfer-cairo.png");
-    _ = c.cairo_surface_write_to_png(s_kig, "/tmp/proof-chamfer-kig.png");
+    oracle_hash = frameHash(img_ref);
+    std.debug.print("ORACLE cairo {s}  reference frame hash 0x{x:0>16}  pinned 0x{x:0>16}\n", .{ std.mem.span(c.cairo_version_string()), oracle_hash, PIN_FRAME_HASH });
+    dumpPPM(img_ref, "/tmp/proof-chamfer-cairo.ppm");
+    dumpPPM(img_kig, "/tmp/proof-chamfer-kig.ppm");
 
     // ── 3. the curve: cairo tessellates a bezier, we flatten to a 256-gon ──
     img_ref.fillOpaque(bg);
@@ -731,6 +773,16 @@ pub fn main() void {
     if (d_curve.over2 > PIN_CURVE_PX) {
         fails += 1;
         std.debug.print("FAIL parity-curve-px: {d} > {d}\n", .{ d_curve.over2, PIN_CURVE_PX });
+    }
+    checks += 1;
+    if (!std.mem.eql(u8, std.mem.span(c.cairo_version_string()), PIN_ORACLE_VER)) {
+        fails += 1;
+        std.debug.print("FAIL oracle-version: {s} != {s} (the ruler is not the pinned ruler)\n", .{ std.mem.span(c.cairo_version_string()), PIN_ORACLE_VER });
+    }
+    checks += 1;
+    if (oracle_hash != PIN_FRAME_HASH) {
+        fails += 1;
+        std.debug.print("FAIL oracle-bytes: frame hash 0x{x:0>16} != 0x{x:0>16} (the ruler MOVED — re-derive the numbers, do not adjust the pin)\n", .{ oracle_hash, PIN_FRAME_HASH });
     }
     checks += 1;
     if (glass_max > PIN_GLASS_MAX or glass_px > PIN_GLASS_PX) {

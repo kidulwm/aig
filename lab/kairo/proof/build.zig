@@ -13,7 +13,9 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
     });
-    c_mod.linkSystemLibrary("cairo", .{});
+    // STAGE A: the oracle is OURS and pinned — cairo 1.18.6 + pixman 0.46.4 built static from the
+    // release tarballs, image backend only. No system cairo, no libpng, no freetype, no fontconfig.
+    const ORACLE = "/home/dad/dev/aig/lab/kairo/oracle/inst";
 
     const exe = b.addExecutable(.{
         .name = "proof",
@@ -26,7 +28,9 @@ pub fn build(b: *std.Build) void {
         }),
     });
     exe.root_module.linkSystemLibrary("c", .{});
-    exe.root_module.linkSystemLibrary("cairo", .{});
+    exe.root_module.linkSystemLibrary("m", .{});
+    exe.root_module.addObjectFile(.{ .cwd_relative = ORACLE ++ "/lib/libcairo.a" });
+    exe.root_module.addObjectFile(.{ .cwd_relative = ORACLE ++ "/lib/libpixman-1.a" });
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
