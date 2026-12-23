@@ -35,6 +35,9 @@ const PIN_C2_MAX: u32 = 0; // C2 exact geometry (integer + fractional chamfer): 
 const PIN_C2_PX: usize = 0;
 const PIN_ODD_MAX: u32 = 184; // C2 irrational geometry (64-gon): a crossing can land inside cairo's 24.8
 const PIN_ODD_PX: usize = 4; // fixed-point whisker of a sample centre. We do not chase its quantiser.
+const PIN_GLASS_MAX: u32 = 8; // C3a: a translucent fill is two roundings (coverage x alpha), not one
+const PIN_GLASS_PX: usize = 400;
+const PIN_DAMAGE: u32 = 0; // C3b: a fill may not touch a pixel outside its own bbox
 const PIN_FILL_RATIO: f64 = 6.0; // measured 3.1x; 6.0 catches a 2x regression
 const PIN_BLIT_RATIO: f64 = 1.0; // measured 0.33x: a blit may never be slower than cairo
 
@@ -81,7 +84,26 @@ const Poly = struct {
     }
 };
 
-fn fillPoly(img: Img, rowbuf: []u32, poly: *const Poly, col: [3]u8) void {
+fn copyInto(dst: Img, src: Img) void {
+    const n = @as(usize, src.w) * @as(usize, src.h);
+    @memcpy(dst.px[0 .. n * 4], src.px[0 .. n * 4]);
+}
+
+const BBox = struct { x0: f64, y0: f64, x1: f64, y1: f64 };
+
+fn polyBBox(poly: *const Poly) BBox {
+    var b: BBox = .{ .x0 = poly.p[0][0], .y0 = poly.p[0][1], .x1 = poly.p[0][0], .y1 = poly.p[0][1] };
+    var i: usize = 1;
+    while (i < poly.n) : (i += 1) {
+        b.x0 = @min(b.x0, poly.p[i][0]);
+        b.y0 = @min(b.y0, poly.p[i][1]);
+        b.x1 = @max(b.x1, poly.p[i][0]);
+        b.y1 = @max(b.y1, poly.p[i][1]);
+    }
+    return b;
+}
+
+fn fillPoly(img: Img, rowbuf: []u32, poly: *const Poly, col: [3]u8, src_a: u32) void {
     // bbox = the damage
     var bx0: f64 = poly.p[0][0];
     var by0: f64 = poly.p[0][1];
@@ -146,7 +168,7 @@ fn fillPoly(img: Img, rowbuf: []u32, poly: *const Poly, col: [3]u8) void {
         // two cuts did not, which is why they measured 94x and 65x off cairo.
         var fx0: u32 = rx0;
         var fx1: u32 = rx0; // empty until a band is proved
-        if (simple) {
+        if (simple and src_a == 255) { // a translucent fill cannot be written as a word
             var in0 = cx[0][0];
             var in1 = cx[0][1];
             k = 1;
@@ -230,7 +252,8 @@ fn fillPoly(img: Img, rowbuf: []u32, poly: *const Poly, col: [3]u8) void {
         while (x < sxb) : (x += 1) {
             const c32 = rowbuf[x];
             if (c32 == 0) continue;
-            const a: u32 = @min(255, (c32 + SUB / 2) / SUB);
+            const cov: u32 = @min(255, (c32 + SUB / 2) / SUB);
+            const a: u32 = (cov * src_a + 127) / 255; // coverage x source alpha, rounded once
             const ia: u32 = 255 - a;
             const pp = img.at(x, y);
             const dr: u32 = img.px[pp + 2];
@@ -449,13 +472,16 @@ pub fn main() void {
     p_rect.add(qx1, qy0);
     p_rect.add(qx1, qy1);
     p_rect.add(qx0, qy1);
-    fillPoly(img_kig, rowbuf[0..], &p_rect, ink);
+    fillPoly(img_kig, rowbuf[0..], &p_rect, ink, 255);
     const d_rect = diff(img_ref, img_kig);
     std.debug.print("C1 RECT  max {d}  differing {d} of {d}\n", .{ d_rect.max, d_rect.over0, d_rect.px_total });
 
     // ── 1c. C2 — the SAME polygon on both sides, antialiasing OFF. Cairo gets our vertices, not its own
     // arcs, so a difference here is the scan converter and nothing else. Three shapes, because they fail
     // differently: straight sides plus 45-degree corners, the same at a fractional origin, and a 64-gon.
+    var outside: u32 = 0;
+    var glass_max: u32 = 0;
+    var glass_px: usize = 0;
     var c2_exact_max: u32 = 0;
     var c2_exact_px: usize = 0;
     var c2_odd_max: u32 = 0;
@@ -495,7 +521,83 @@ pub fn main() void {
         c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
     }
 
-    // ── 2. the straight-edged house shape: the honest parity candidate ──
+    // ── 1d. C3a — THE COMPOSITOR. Glass is in the house (pills, plates), so parity under source alpha is
+    // not optional. Both sides start from identical bytes: cairo draws the striped base into the reference,
+    // then the buffer is copied into ours, so only the translucent fill is on trial.
+    {
+        img_ref.fillOpaque(bg);
+        c.cairo_set_source_rgba(cr, 90.0 / 255.0, 96.0 / 255.0, 104.0 / 255.0, 1.0);
+        c.cairo_rectangle(cr, 0, 40, W, 30);
+        c.cairo_fill(cr);
+        c.cairo_set_source_rgba(cr, 120.0 / 255.0, 126.0 / 255.0, 130.0 / 255.0, 1.0);
+        c.cairo_rectangle(cr, 0, 200, W, 70);
+        c.cairo_fill(cr);
+        c.cairo_surface_flush(s_ref);
+        copyInto(img_kig, img_ref);
+
+        var p_glass = Poly{};
+        chamferPoly(&p_glass, 40.0, 36.0, 380.0, 284.0, 44.0);
+        c.cairo_new_path(cr);
+        c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
+        cairoPoly(cr, &p_glass);
+        c.cairo_set_source_rgba(cr, 226.0 / 255.0, 232.0 / 255.0, 240.0 / 255.0, 153.0 / 255.0);
+        c.cairo_fill(cr);
+        c.cairo_surface_flush(s_ref);
+        fillPoly(img_kig, rowbuf[0..], &p_glass, .{ 226, 232, 240 }, 153);
+        const d_glass = diff(img_ref, img_kig);
+        glass_max = d_glass.max;
+        glass_px = d_glass.over2;
+        std.debug.print("C3a GLASS  max {d}  mean {d:.4}  px>2 {d} of {d}\n", .{ d_glass.max, d_glass.mean, d_glass.over2, d_glass.px_total });
+    }
+
+    // ── 1e. C3b — THE DAMAGE RECTANGLE. Draw a three-shape scene from a bare background, compute the union
+    // of the shapes' bboxes, then prove that NOTHING outside it changed. A frame may only be repainted
+    // where it was damaged, so a paint outside its own bbox is the disco bug's seed.
+    {
+        img_kig.fillOpaque(bg);
+        var p_a = Poly{};
+        chamferPoly(&p_a, 40.0, 36.0, 380.0, 284.0, 44.0);
+        var p_b = Poly{};
+        circlePoly(&p_b, 210.0, 160.0, 92.0, 64);
+        var p_c = Poly{};
+        p_c.add(37.0, 41.0);
+        p_c.add(250.0, 41.0);
+        p_c.add(250.0, 208.0);
+        p_c.add(37.0, 208.0);
+        fillPoly(img_kig, rowbuf[0..], &p_a, ink, 255);
+        fillPoly(img_kig, rowbuf[0..], &p_b, .{ 210, 120, 90 }, 255);
+        fillPoly(img_kig, rowbuf[0..], &p_c, .{ 90, 160, 210 }, 200);
+
+        const ba = polyBBox(&p_a);
+        const bb = polyBBox(&p_b);
+        const bc = polyBBox(&p_c);
+        const ux0: f64 = @min(ba.x0, @min(bb.x0, bc.x0));
+        const uy0: f64 = @min(ba.y0, @min(bb.y0, bc.y0));
+        const ux1: f64 = @max(ba.x1, @max(bb.x1, bc.x1));
+        const uy1: f64 = @max(ba.y1, @max(bb.y1, bc.y1));
+        const gx0: u32 = @intFromFloat(@floor(ux0));
+        const gy0: u32 = @intFromFloat(@floor(uy0));
+        const gx1: u32 = @min(W, @as(u32, @intFromFloat(@ceil(ux1))));
+        const gy1: u32 = @min(H, @as(u32, @intFromFloat(@ceil(uy1))));
+
+        outside = 0;
+        var yy: u32 = 0;
+        while (yy < H) : (yy += 1) {
+            var xx: u32 = 0;
+            while (xx < W) : (xx += 1) {
+                if (xx >= gx0 and xx < gx1 and yy >= gy0 and yy < gy1) continue;
+                const pp = img_kig.at(xx, yy);
+                if (img_kig.px[pp] != bg[2] or img_kig.px[pp + 1] != bg[1] or img_kig.px[pp + 2] != bg[0]) outside += 1;
+            }
+        }
+        std.debug.print("C3b DAMAGE  union {d},{d}..{d},{d}  px touched outside it: {d}\n", .{ gx0, gy0, gx1, gy1, outside });
+    }
+
+    // ── 2. the straight-edged house shape: the honest parity candidate. It owns its frame: leaning on
+    // whatever the previous block left in the buffers made this test silently asymmetric the day a block
+    // started drawing on one side only.
+    img_ref.fillOpaque(bg);
+    img_kig.fillOpaque(bg);
     var pc = Poly{};
     chamferPoly(&pc, 40.0, 36.0, 380.0, 284.0, 44.0);
     c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
@@ -503,7 +605,7 @@ pub fn main() void {
     cairoChamfer(cr, 40.0, 36.0, 380.0, 284.0, 44.0);
     c.cairo_fill(cr);
     c.cairo_surface_flush(s_ref);
-    fillPoly(img_kig, rowbuf[0..], &pc, ink);
+    fillPoly(img_kig, rowbuf[0..], &pc, ink, 255);
 
     const d_flat = diff(img_ref, img_kig);
     std.debug.print(
@@ -522,7 +624,7 @@ pub fn main() void {
     c.cairo_surface_flush(s_ref);
     var pr = Poly{};
     circlePoly(&pr, 210.0, 160.0, 92.0, 256);
-    fillPoly(img_kig, rowbuf[0..], &pr, ink);
+    fillPoly(img_kig, rowbuf[0..], &pr, ink, 255);
     const d_curve = diff(img_ref, img_kig);
     std.debug.print(
         "CIRCLE   max {d}  mean {d:.3}  px>2 {d} of {d} ({d:.3}%)\n",
@@ -542,7 +644,7 @@ pub fn main() void {
     t0 = nowUs();
     i = 0;
     while (i < iters) : (i += 1) {
-        fillPoly(img_kig, rowbuf[0..], &pc, ink);
+        fillPoly(img_kig, rowbuf[0..], &pc, ink, 255);
     }
     const t_kig = nowUs() - t0;
 
@@ -629,6 +731,16 @@ pub fn main() void {
     if (d_curve.over2 > PIN_CURVE_PX) {
         fails += 1;
         std.debug.print("FAIL parity-curve-px: {d} > {d}\n", .{ d_curve.over2, PIN_CURVE_PX });
+    }
+    checks += 1;
+    if (glass_max > PIN_GLASS_MAX or glass_px > PIN_GLASS_PX) {
+        fails += 1;
+        std.debug.print("FAIL c3a-glass: max {d}/px {d} over {d}/{d} (a translucent fill is coverage x alpha, two roundings)\n", .{ glass_max, glass_px, PIN_GLASS_MAX, PIN_GLASS_PX });
+    }
+    checks += 1;
+    if (outside > PIN_DAMAGE) {
+        fails += 1;
+        std.debug.print("FAIL c3b-damage: {d} px painted outside the union bbox\n", .{outside});
     }
     checks += 1;
     if (c2_exact_max > PIN_C2_MAX) {
