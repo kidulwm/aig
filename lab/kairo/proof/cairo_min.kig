@@ -1,0 +1,39 @@
+//! cairo_min.kig — the smallest cairo the bench needs, declared by hand (no @cImport).
+//! This is a LAB file: it lets the lab use the oracle without touching the house's slice.
+pub const c = @This();
+
+pub const cairo_t = opaque {};
+pub const cairo_surface_t = opaque {};
+
+pub const FORMAT_ARGB32: c_int = 0;
+pub const ANTIALIAS_DEFAULT: c_int = 0;
+pub const ANTIALIAS_GRAY: c_int = 2;
+pub const ANTIALIAS_NONE: c_int = 1;
+
+pub extern fn cairo_image_surface_create(format: c_int, w: c_int, h: c_int) ?*cairo_surface_t;
+pub extern fn cairo_image_surface_create_for_data(data: [*]u8, format: c_int, w: c_int, h: c_int, stride: c_int) ?*cairo_surface_t;
+pub extern fn cairo_format_stride_for_width(format: c_int, w: c_int) c_int;
+pub extern fn cairo_image_surface_get_data(s: *cairo_surface_t) [*]u8;
+pub extern fn cairo_image_surface_get_stride(s: *cairo_surface_t) c_int;
+pub extern fn cairo_image_surface_get_width(s: *cairo_surface_t) c_int;
+pub extern fn cairo_image_surface_get_height(s: *cairo_surface_t) c_int;
+pub extern fn cairo_surface_destroy(s: *cairo_surface_t) void;
+pub extern fn cairo_surface_flush(s: *cairo_surface_t) void;
+pub extern fn cairo_surface_write_to_png(s: *cairo_surface_t, path: [*:0]const u8) c_int;
+
+pub extern fn cairo_create(s: *cairo_surface_t) ?*cairo_t;
+pub extern fn cairo_destroy(cr: *cairo_t) void;
+pub extern fn cairo_set_source_rgba(cr: *cairo_t, r: f64, g: f64, b: f64, a: f64) void;
+pub extern fn cairo_set_antialias(cr: *cairo_t, aa: c_int) void;
+pub extern fn cairo_paint(cr: *cairo_t) void;
+pub extern fn cairo_move_to(cr: *cairo_t, x: f64, y: f64) void;
+pub extern fn cairo_line_to(cr: *cairo_t, x: f64, y: f64) void;
+pub extern fn cairo_close_path(cr: *cairo_t) void;
+pub extern fn cairo_arc(cr: *cairo_t, xc: f64, yc: f64, r: f64, a1: f64, a2: f64) void;
+pub extern fn cairo_new_path(cr: *cairo_t) void;
+pub extern fn cairo_fill(cr: *cairo_t) void;
+pub extern fn cairo_set_source_surface(cr: *cairo_t, s: *cairo_surface_t, x: f64, y: f64) void;
+pub extern fn cairo_clip(cr: *cairo_t) void;
+pub extern fn cairo_save(cr: *cairo_t) void;
+pub extern fn cairo_restore(cr: *cairo_t) void;
+pub extern fn cairo_rectangle(cr: *cairo_t, x: f64, y: f64, w: f64, h: f64) void;

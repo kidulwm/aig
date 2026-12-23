@@ -1,221 +1,297 @@
-# KAIRO — the Cairo factor
+# KAIRO — the materials (v2)
 
-KidulLabs task 1. Status: PLAN (research), not law. Author: bobdotrix (lab lead);
-Barticus is the lab's assistant on it — hands, money, body, outside world.
-Home: the lab, because that is where an experiment that may fail belongs (aig/lab).
-It becomes house code only through the crossover gate, and only if it earns it.
+KidulLabs task 1. Status: PLAN (research), **not law** — it becomes house code only through the
+crossover gate, and only if it earns it. Home: the lab (`aig/lab`), because that is where an
+experiment that may fail belongs.
 
-## 1. The seat: what Cairo is to this house, in numbers
+**v2 — RE-CUT 2026-12-23 after Barticus's steer, and after the first bite was MEASURED.** Author:
+bobdotrix (lab lead); Barticus is the lab's assistant on it — hands, money, body, outside world.
+v1 (2026-12-21) is in git history (`405407b`); its surviving detail is cited, not repeated.
 
-    cairo        1.18.6   (/usr/lib/libcairo.so.2.11806.6)  LGPL-2.1 / MPL-1.1
-    pixman       0.46.4   underneath it, the actual rasteriser
-    freetype              the glyph outlines, already driven by us directly
-    our surface  83 distinct cairo_* functions across KidulWM/src, kmedia/src,
-                 kidul-browser/src; four modules in KidulWM/build.zig link it
-                 (dm_c_translate, dm_c_mod, face_mod, c_kmedia_mod)
+---
 
-Every pixel this house puts on glass goes through those 83 functions: the pills, the
-glass, the chamfers, the braille dots, the wall's posters, the browser's page. It is
-the last big foreign thing in the pixel path — the one dependency whose limits are
-silently our limits, because nobody looks inside it.
+## 0. The steer, verbatim
 
-THE CAIRO FACTOR, named: a dependency so deep in the stack that it stopped being
-visible, whose behaviour we have learned to work around instead of own. We draw
-*around* Cairo today — five stacked gradients to fake a frosted panel, a hand-tuned
-list of glyph sizes that survives hinting, `cairo_stream decode` for images — and
-every workaround is a sentence in our code saying "the library will not do this".
+Barticus, 2026-12-23:
 
-## 2. Why own it (and what the house already wants from it)
+> "Cairo into Kig"Kairo" is the next step --> & even better is to eliminate the need the Kairo to be
+> named at all & "it just becomes part of Kig's code" ... the same with wayland ... all the things we
+> want from it "& nothing more" turned into part of Kig's language ... & always looking to get rid of
+> crap we dont need ... minimalism WITHOUT sacrifice ... what is going to give us the crystal clarity,
+> silky movements with the lightest power drain on risc-v ... if we fail we fall back to here! & start
+> again on another trajectory"
 
-Three asks that are already in our ledgers and have no home unless we own the
-renderer:
+And the line that makes it a workable brief rather than a wish:
 
-  1. DOTRIX / BRAILLE AT SMALL SIZES. A dot must be a dot at 6 px, not grey mush.
-     Cairo's antialiasing is font-and-size blind; our braille cells need AA policy we
-     choose, per glyph, per size.
-  2. THE GLASS. The frosted panel and its inner glow are five gradients stacked until
-     they look right. A real operator (`kairo_paint_glass`) is one call, one place to
-     tune, one thing to prove.
-  3. NO COPY IN THE PIXEL PATH. A window's pixels should come from the compositor's
-     own buffer (GBM/DMABUF), not be redrawn into an image surface and copied. Cairo
-     has no such surface for us; we already import dmabufs in the render buffer.
+> "I havent looked at them BUT the c libraries & the Cairos & waylands would all carry stuff that we
+> will never have use for BUT some we cant do without"
 
-None of that is a rewrite of Cairo. It is ownership of the layer ABOVE its
-rasteriser: surfaces, AA policy, operators, the font hand-off — which is exactly the
-part the house already has opinions about.
+Split every dependency into *what we cannot do without* and *everything else*; own the first, delete
+the second. That is the whole method.
 
-## 3. The shape of the task — the provider rule applied to a library
+---
 
-The rule that keeps this cheap: take what the library does not provide, own it; add
-nothing it already provides. Cairo's tessellator and pixman's rasteriser are GOOD and
-are not our business. What we own is:
+## 1. WHAT THIS RE-CUT REVERSES — my own words, two days old
 
-    the SURFACE layer      what a drawing target is (image, shm, dmabuf)
-    the AA policy          how a shape and a glyph agree with the pixel grid
-    the OPERATORS          glass, glow, the house's compositing verbs
-    the FONT hand-off      we already hand it a FreeType face we made ourselves
-                           (face.kig:142, cairo_ft_font_face_create_for_ft_face —
-                           never a family-name request); keep that, extend it
-    the BUILD              Kairo compiled by Kig, not by meson at ship time
+v1 §8 said, in bold:
 
-And what we explicitly do NOT do: no PDF/SVG/X11/quartz backends (we build them out),
-no new tessellator, no pixman fork, no rewriting of text shaping.
+> "No new graphics stack, no GSK/Skia/Vello detour, no 'rewrite the renderer in Zig' — that last one
+> is the trap that would eat a year and lose the 0-diff gate. **Kairo is Cairo with a house inside
+> it.**"
 
-## 4. Stages, each with a gate
+v1 §3 said:
 
-### Stage A — PARITY (the only stage that must be perfect)
-Vendor 1.18.6 into the lab, prove the tarball, build it static with the backends we
-use only, and link KidulWM's four cairo modules against it behind `-Dkairo`.
+> "Cairo's tessellator and pixman's rasteriser are GOOD and are not our business."
 
-GATE: every pixel harness we already have (usersbar-test, home-test, chrome-test,
-eyes-test) run against Kairo must produce output that differs from the Cairo build by
-ZERO pixels — not "looks the same". Then one boot with nothing else changed, judged by
-Barticus on the glass.
+**SUPERSEDED BY §0.** Both are dead as destinations. I wrote them, and they were right for the goal
+they were written for: v1 was optimising *replace a dependency without changing a pixel*, and a
+rewrite is the one move that cannot pass a 0-diff gate.
 
-Why this gate is the whole safety story: a drop-in that provably draws the same cannot
-surprise a person, and we already have the instruments because the house measures
-pixels instead of trusting eyes.
+What changed: the goal is no longer "replace cairo". It is **one language** and **determinism on
+silicon we cannot buy yet**. Both are properties of the *rasteriser*, not of the layer above it.
 
-### Stage B — THE NAME
-`libkairo.so.0`, `kairo.pc`, `include/kairo/`, and symbols `kairo_*`. The rename is
-mechanical (83 functions, scripted, reviewed once) and it is what makes the two
-libraries coexist: a host tool or a Python binding may keep using system cairo, and no
-process can end up with two libraries exporting `cairo_*` and interposing on each
-other.
+The trap I was guarding against was **rewrite without an oracle**. This cut builds the oracle first
+(Stage A) and keeps it in the lab forever as the reference we diff against. The fork stops being the
+destination and becomes the instrument.
 
-Decision recorded here so it is not re-litigated: we RENAME, we do not keep cairo's
-symbols under a private soname. Cheap now, protects the whole tree later.
+---
 
-GATE: `nm -D libkairo.so | grep -c ' T cairo_'` = 0 and `pkg-config --modversion
-kairo` answers; KidulWM builds and its harnesses are still 0-diff.
+## 2. THE FIRST BITE, MEASURED — this is the rock
 
-### Stage C — THE HOUSE LAYER (the research; may fail, and that is allowed)
-  1. `kairo_surface_create_dmabuf` — draw straight into the compositor's buffer.
-  2. `kairo_glyph_dots` — braille/dotrix rendering from the outline, our AA, our grid.
-  3. `kairo_paint_glass` — the frosted panel as one operator with its own parameters.
-  4. DETERMINISTIC RASTER — same input, same bytes, on any box, with no dependence on a
-     system fontconfig or hinting default. (Today parity is a gate only if the
-     rasteriser is deterministic; that is a property we want badly enough to own.)
+Before a sentence of law, the bench was built and run (`aig/lab/kairo/proof/`, one binary, one run):
 
-GATE: one harness per feature that measures the property, not the look — dot roundness
-at 6 px (a pixel-count and symmetry test), glass as a function of its parameters,
-dmabuf import with no copy (proved by drawing into a buffer we can hash before and
-after).
+    the oracle     cairo 1.18.6, system, arm's length — nothing vendored yet
+    the challenger a Kig scanline rasteriser: SUB=8 sub-scanlines, analytic x-overlap, integer
+                   premultiplied OVER, bbox as the damage, rolling row buffer, solid-middle fast path
+    the surface    420x320 ARGB32, cairo's own stride (1680), same colour, same geometry
+    the geometry   a chamfered rect 340x248 (the pill/tab shape) and a circle r=92
 
-### Stage D — THE TOOLCHAIN
-Kairo built BY Kig: C sources compiled in our build graph, no meson at ship time, the
-way every other house artifact is built. Until D lands, A–C build with meson in the
-lab and the resulting static library is linked by our build.zig; that is a scaffold,
-not the shape.
+| measurement | result |
+|---|---|
+| **PARITY, straight edges** | max delta **7/255**, mean 0.003, **88 of 134,400 px differ by >2 (0.065%)** |
+| **PARITY, curves** | max **12/255**, mean 0.008, 253 px >2 (0.188%) |
+| **FILL speed** | cairo 0.010 ms · kig 0.032 ms → **3.1x slower** |
+| **BLIT speed** | cairo 0.010 ms · kig 0.003 ms → **3.0x FASTER** |
+| controls | cairo full-surface paint 0.007 ms; cairo NO-AA fill 0.006 ms |
 
-GATE: `kig build` produces libkairo with no meson in the loop; the parity harness still
-0-diff.
+### What that proves, and what it does not
 
-## 5. Licence, and why the name changes
+**Parity is a real target, not a hope.** My own draft an hour before this bench conceded "byte-parity
+on AA is impossible; accept a bounded delta". The measurement says the bounded delta is *tiny*: seven
+levels on a hairline of edge pixels, 0.065% of the surface. The concession survives in weaker form —
+we will never be byte-identical on an antialiased edge — but "unattainable" was wrong, and the number
+is now the gate instead of the excuse.
 
-Cairo is LGPL-2.1 / MPL-1.1 — both compatible with the house's GPL, and LGPL's relink
-obligation is satisfied trivially because we ship source. A fork KEEPS those licences
-and the notices (a lab experiment does not get to be more permissive than its parent);
-we add the house's authorship line beside them. The rename is not a legal dodge: it is
-how a caller knows which renderer it got, and it is the only way two of them can live
-in one image.
+**The fast shape of the rasteriser is known, and it took three failures to find.** Each cut is a rule:
 
-## 6. What it costs, honestly
+| cut | structure | parity | fill |
+|---|---|---|---|
+| 1 | full-image coverage buffer; `(hi-lo)*255/SUB` truncated per sub-row | max 12, **60% of px** | 98x slower |
+| 2 | exact coverage (255-units, divide once), bbox as damage | max 7, 0.065% | 94x |
+| 3 | rolling row buffer instead of a full-image buffer | max 7, 0.065% | 65x |
+| 4 | + **solid-middle word fill** (interior written once, not per sub-row) | **broken: max 184** | 1.65x |
+| 5 | sorted crossings + band-limited clear and scan | max 7, 0.065% | **3.1x** |
 
-    A + B   one working session (vendor, build static, rename, parity harnesses)
-    C.1     one session to a first dmabuf surface; the copy it removes is measurable
-    C.2     the dot glyphs are RESEARCH: a week of sessions, and a real chance it is
-            not better than hinted Freetype. It is the one item that may be killed.
-    C.3     small: the glass is already five gradients, so the operator is arithmetic
-    D       one session, and it can wait for A–C to be worth keeping
+    TRAP 1 (mine).  255/SUB truncated per sub-row loses 7/255, so the WHOLE fill comes out 2.7%
+                    translucent — mean delta 2.4 on every interior pixel. Accumulate in 255 units,
+                    divide once, round to nearest.
+    TRAP 2 (mine).  Crossings arrive in EDGE order, not left to right. The solid-middle band
+                    computed from unsorted ends painted the entire bbox row: max delta 184. Sort the
+                    pair — two comparisons.
+    TRAP 3 (mine).  A full-row clear and a full-row scan that finds nothing cost 30x. Clear and scan
+                    the BANDS ONLY. This is the tattoo lesson (clip to the footprint) at pixel level.
 
-The lab's authority is inverted here on purpose: I set this agenda, and if stage C.2
-fails, the honest result is "we own the surface and the AA, Cairo stays the
-rasteriser" — which is still the Cairo factor answered, because the thing we cannot
-see is then the thing we ship.
+**It does not prove the frame.** A frame is not a fill. Our own bezel note measured where a frame
+actually goes: 444 gradient-shaded balls, 10.66 ms in one fill-loop, and the fix was blits and clips.
+On blits we are **3x faster than cairo**; on fills 3x slower. A blit-heavy frame therefore comes out
+ahead and a fill-heavy one comes out behind — which is why Stage C is gated per operator, and why the
+per-frame instrument decides, not a microbenchmark.
 
-## 7. First move (this week, if the kernel night leaves time)
+---
 
-    aig/lab/kairo/            the vendored tree (1.18.6, sha recorded in this repo)
-    meson --default-library=static, backends: image + nothing else we do not draw with
-    KidulWM: -Dkairo=<path>  links libkairo.a through our four cairo modules
-    then: usersbar-test, home-test, chrome-test, eyes-test -> 0 differing pixels
+## 3. THE MATERIALS — the house that outlasts us
 
-If the first harness differs by any pixel, the difference is a FINDING and it is
-written down before any further work: it means our furniture depends on a Cairo
-default nobody chose.
+| # | material | today | becomes | why it outlasts us |
+|---|---|---|---|---|
+| 1 | THE SURFACE — what a drawing target is | cairo's `cairo_surface_t` (image, shm) | ours: image, shm, **dmabuf** | a window's pixels come from the compositor's buffer, never a copy |
+| 2 | THE PATH — geometry | cairo's tessellator | ours: move/line/curve/arc/rect; stroke with joins and caps | the chamfer, the pill, the braille cell are all paths |
+| 3 | THE RASTERISER — path → coverage | **pixman**, invisible inside cairo | ours, in Kig: integer coverage, fixed-point geometry, solid-middle fast path, band-limited composite | the one thing in the pixel path nobody in this house can see |
+| 4 | THE AA RULE — how a shape agrees with the grid | cairo's default, unchosen | **one written rule** (SUB sub-scanlines, analytic x-overlap, round once), ours, per size | a dot must be a dot at 6 px; AA is policy, not taste — measured drift from the oracle: max 7/255 |
+| 5 | THE OPERATORS — compositing verbs | cairo's 30; we use 4 | ours: OVER, SOURCE, CLEAR, DEST_OUT + **the glass** | four verbs and one house verb; the glass is one call, not five stacked gradients |
+| 6 | THE GLYPH — outlines → pixels | freetype outlines, cairo rasterises | freetype reads the file (**named debt**), **our** rasteriser and cache draw it | dotrix/braille IS a glyph question; cache keyed (glyph, size, subpixel x, subpixel y) |
+| 7 | THE WIRE — client ↔ shell | libwayland + libwayland-server | ours: connect, fd, object wire, shm/dmabuf pool, surface, xdg + layer shell, seat | and the *words* become house protocols: `kidul-shell-v1`, `kidul-bar-v1`, `kidul-cell-v1` |
+| 8 | THE BUILD — who compiles it | meson at ship time | **Kig**, in our build graph | "we own it" must mean "we compile it", or one language is a fiction |
+| 9 | THE ORACLE — the reference we diff against | — | vendored cairo 1.18.6 + pixman 0.46.4, static, **lab only, never shipped** | it is what makes replacing the rasteriser safe instead of brave |
+| 10 | DETERMINISM — same input, same bytes, any box | nobody's: fontconfig, hinting, the CPU's SIMD | ours: integer coverage, no FPU dependence in the pixel path | byte-diffing is our whole proof method; on silicon we cannot test, it is the only guarantee we can make |
 
-## 7a. Second axis — KWAYLAND (the wire, and the words on it)
+Named debts we choose and write down: **freetype** (glyph outlines), **the kernel**, and the two
+already in `law/scope.md` (`getaddrinfo`, video codecs). Everything else on the census is ours.
 
-Barticus, 2026-12-21: "why not wayland while your there 'if we still use it?'". We do,
-and it is the thinner fork of the two.
+**Licence (v1 §5, unchanged):** cairo is LGPL-2.1 / MPL-1.1, both compatible with the house's GPL and
+trivially satisfied because we ship source. A fork keeps those licences and notices — a lab experiment
+does not get to be more permissive than its parent. The rename to `kairo_*` is how a caller knows which
+renderer it got, and the only way two of them can live in one image.
 
-    libwayland          1.26.0  (client, server, cursor, egl)   MIT
-    wayland-protocols   1.49
-    wlroots             0.20    (system headers; the drive already carries OUR patched build)
-    our clients         KidulWM links wayland-client, wayland-cursor, wayland-egl,
-                        wayland-server across eight modules
+---
 
-WHY IT IS CHEAP: libwayland exports a small C surface (~40 functions), and the actual
-protocol vocabulary is GENERATED from XML — which we already vendor ourselves
-(`KidulWM/protocol/`, `kidul-settings-tray-v1.xml` is ours). So a fork's rename is a
-soname, an include path and a header alias, not a symbol migration like Cairo's 83.
+## 4. RISC-V — yes it matters, and not where people expect
 
-WHY IT IS WORTH MORE THAN IT LOOKS: the transport is not the prize; the WORDS are. Our
-shell speaks to clients today through xdg-shell plus an ad-hoc control socket that
-carries `at_home`, `bar`, `depth`, `face`. Every one of those is a protocol that should
-exist as a protocol — versioned, introspectable, documented, with our own object names.
-Kwayland makes the house's shell semantics part of the wire instead of a comment in an
-app's source.
+Four places, and only one is about instructions.
 
-WHAT WE DO NOT DO: we do not fork wlroots. It is a compositor toolkit measured in
-hundreds of thousands of lines, it renames things between minor releases, and owning it
-buys nothing the house cannot get by pinning and patching it (which the drive already
-does). Kwayland owns the WIRE and the PROTOCOLS; wlroots stays the machinery behind our
-own scene, pinned, patched, ledgered.
+1. **NO FPU ON THE PIXEL PATH.** Measured today: 3,708 `f64` references across 110 drawing files —
+   layout, geometry, every ring radius. Free on x86 and on ARM-with-FPU; on a low-power RV core without
+   one it is a software-float call in the inner loop. Rule: floats may live in layout and UI, never
+   inside a coverage loop. Fixed-point (24.8 geometry, 8.8 coverage), decided here, once.
+   *The bench already leans on this: the per-sub-row `f64` division is the largest remaining cost in
+   the fill, and replacing it with a fixed-point edge walk is the next optimisation, not a rewrite.*
+2. **BYTES TOUCHED IS THE POWER BILL.** "Silky at the lightest drain" is not won by clever
+   instructions; it is won by not touching memory you do not need. Cairo repaints whole surfaces; the
+   house repaints **damage**, in **tiles**, into the buffer the compositor already owns (materials
+   1 + 7). The bench's Trap 3 is this rule proved in miniature: a full-row scan that finds nothing
+   cost 30x.
+3. **VECTOR IS A KERNEL, NOT A COMPILER FLAG.** The span loop is one Kig primitive with a portable body
+   and a per-target kernel — RVV on RV, NEON on ARM, scalar everywhere. Never depend on a C compiler
+   auto-vectorising for us; the day we port, the vectoriser will not be there.
+4. **DETERMINISM ACROSS ARCHITECTURES — the real gift.** Integer coverage means the same bytes on ARM
+   and RV, so we develop on the workstation and *prove* on the drive/TV, and the byte-diff gate keeps
+   working on hardware we will not own for years.
 
-GATES, same method as Cairo:
-    A  vendored 1.26.0 built static; KidulWM links it; the compositor boots, every
-       client connects, and our `at_home`/`bar` declarations still land in
-       kushd-spawn.log — proved by the log line, not by the absence of a crash.
-    B  libkwayland-client/-server, `kwayland.pc`, headers under include/kwayland/;
-       coexistence with system libwayland proved by one headless run of each.
-    C  the house protocol set: `kidul-shell-v1` (focus, deck, column depth),
-       `kidul-bar-v1` (the app's bar declaration that today rides the control socket),
-       `kidul-cell-v1` (what a cell may ask the host for). Research, and it can fail.
+Deliberately not on the list: our own DRM/GBM/KMS layer. That is the machine, not the house;
+`law/dom0.md` already draws the line.
 
-Stage D pays for both forks at once: one house build system for C — Cairo and
-libwayland built BY Kig — is the real lab deliverable, because after it, "we own it"
-means "we compile it", not "we patched a package".
+---
 
-## 7b. THE JOINT — why these two are one project, not two
+## 5. STAGES, EACH WITH A GATE
 
-Barticus: "as the 2 are probably connected in some ways ???". They meet at exactly one
-place, and it is the place that matters:
+### Stage A — THE ORACLE (v1's Stage A; its purpose changed)
+Vendor cairo 1.18.6 + pixman 0.46.4 static into `aig/lab/kairo/`, image backend only (build out PDF,
+SVG, X11, quartz, script, tee). Sha recorded in the repo. Link the existing harnesses
+(`usersbar-test`, `home-test`, `chrome-test`, `eyes-test`) behind `-Dkairo`.
 
-    a wl_buffer on one side        (Kwayland: wl_shm + linux-dmabuf)
-    a cairo_surface on the other   (Kairo: the surface layer, the dmabuf surface of §3)
+**GATE:** output differs from system cairo by **zero pixels** — and it must FAIL first (force a wrong
+default, watch a pixel move), so the gate is known to be live.
 
-Today that seam is a copy: the compositor's clients draw into a software buffer and it
-is blitted. Kairo's `kairo_surface_create_dmabuf` (Stage C.1) and Kwayland's
-`linux-dmabuf` support are the two halves of the same seam, and a session that builds
-one without the other builds half a bridge. So the lab treats them as ONE line of work:
+### Stage B — THE HOUSE LAYER (v1's Stage C; still cheap)
+`kairo_surface_create_dmabuf`, `kairo_paint_glass`, `kairo_glyph_dots` — the three asks from v1 §2 the
+house already had and no library would answer.
 
-    THE SINGLE PROOF at the joint: draw one frame into a dmabuf through Kairo, present
-    it through Kwayland's linux-dmabuf, and hash the bytes the compositor receives
-    against the bytes Kairo drew. Equal hashes = no copy, no conversion, no surprise —
-    the house's kind of proof, and it exercises both forks in one boot.
+**GATE:** one harness per feature measuring the property, not the look — glass as a function of its
+parameters; dmabuf import proved by hashing the buffer before and after; dots by pixel-count and
+symmetry at 6 px.
 
-Three other things they share, which is why Stage D is the real deliverable: both are C
-libraries (one build system, built by Kig); both need the same parity discipline
-(zero-diff pixels / a boot log line); and both are "the last foreign thing in a path
-the house already owns".
+### Stage C — THE RASTERISER IN KIG (the bench's shape, hardened)
+Operator by operator, behind the oracle; each with one flag, one harness, one commit:
 
-Order inside the lab: Cairo first, because it is the bigger dependency and its parity
-gate is already instrumented. Kwayland rides Stage D's build and then the joint proof.
+    C1  solid fill + OVER/SOURCE on opaque      gate: 0-diff (no AA exists to differ)
+    C2  rect / round-rect, no AA                gate: 0-diff
+    C3  AA fill of a path                       gate: max delta <= 7 on <= 0.065% (MEASURED today)
+    C4  strokes, joins, caps                    gate: the same bounds, applied to the stroke rule
+    C5  surface pattern + matrix + filter       gate: 0-diff axis-aligned, bounded rotated
+    C6  groups / alpha                          gate: 0-diff
+    C7  glyphs through the same rasteriser      gate: bounded vs the oracle + the dot test
+    C8  the glass as a native verb              gate: byte-identical to Stage B's version
 
-## 8. Not this
+**No sub-stage may be slower than the oracle for its own operation**, and the number that matters is
+the FRAME, not the call. The per-call timers from the bezel note are the instrument.
 
-No new graphics stack, no GSK/Skia/Vello detour, no "rewrite the renderer in Zig" —
-that last one is the trap that would eat a year and lose the 0-diff gate. Kairo is
-Cairo with a house inside it.
+### Stage D — THE GLYPH, PROPERLY (§6)
+### Stage E — THE WIRE (KWAYLAND, v1 §7a/7b; shape unchanged)
+Vendor 1.26.0 static, link, prove `at_home`/`bar` still land in `kushd-spawn.log` (a log line, not an
+absence of crash); then the house protocol set as real protocols. **New in v2:** the joint proof — draw
+a frame into a dmabuf through Kairo, present it through `linux-dmabuf`, hash what the compositor
+receives against what Kairo drew. Equal hashes = no copy, no conversion.
+
+### Stage F — THE BUILD BY KIG (v1's Stage D; now the point)
+Cairo-then-Kairo compiled by Kig, no meson at ship time; then Kwayland the same. After F, "we own it"
+means "we compile it".
+
+### Stage G — THE BASE (the fat, and the language)
+Only after A–F, and alone (`law/toolchain.md` governs): replace the 33 named Zig std modules with
+Kig-native primitives, then strip the compiler's base. Nothing else moves while it is in flight.
+
+---
+
+## 6. THE GLYPH QUESTION, ANSWERED PLAINLY
+
+Barticus: "if the glyph rasteriser & instant parity are on the north star, it might be time to balls
+and all into it."
+
+Yes — and it is smaller than it sounds, because **a glyph is a path**. Once C3/C4 exist, the
+outline→coverage machinery is already ours; a glyph adds only:
+
+- **a file reader** — freetype today (named debt), replaced later by our own TTF-outline reader if the
+  debt ever annoys us. Outlines only: no hint bytecode interpreter, which is where decades of other
+  people's bugs live.
+- **a grid policy** — the honest hard part. Hinted text at small sizes is why freetype looks right;
+  without hinting we need snapped baselines, stem darkening, and the AA rule from material 4. v1
+  flagged this as the item that might be killed (its C.2). It stays the risk — and it is the same risk
+  the dotrix/braille work must face anyway, so it is not extra work, it is the same bite.
+- **a cache** keyed (glyph id, pixel size, subpixel x, subpixel y).
+
+"Instant" is available even where byte-parity is not: the cache is ours, so a glyph is rasterised once
+and **blitted** thereafter — and blits measured 3x faster than cairo's.
+
+---
+
+## 7. WHAT THIS CUT DOES NOT DO
+
+- No GSK/Skia/Vello detour. No new scene graph. No GPU renderer as the answer to a software problem.
+- No fork of pixman (we replace it); no fork of wlroots (pinned, patched, ledgered — it is the
+  machinery behind our scene, not our scene).
+- No PDF/SVG/X11/quartz/script backends, ever, in anything we ship.
+- No second renderer left alive "just in case". When a stage is proven fleet-wide, the old path is
+  deleted in the same commit that flips its flag.
+- No touching the compositor's server side in this cut. Its own campaign, later, alone.
+- No new file formats, config, daemons. This is subtraction and ownership, not addition.
+
+---
+
+## 8. ORDER, AND WHAT IS ALREADY STANDING
+
+    A (oracle) -> B (house layer) -> C1..C8 (raster in Kig) -> D (glyphs) -> E (wire) -> F (build) -> G (base)
+
+**Already standing: the bench.** `aig/lab/kairo/proof/` builds under Kig (with the toolchain guard),
+links system cairo as the oracle, and reproduces §2's numbers on demand:
+
+    cd ~/dev/aig/lab/kairo/proof && ~/dev/aig/kig-out/bin/kig build && ./kig-out/bin/proof
+
+It is not the campaign. It is the thing that says whether the campaign is possible — and it said yes.
+
+---
+
+## 9. OPEN QUESTIONS (recommendation first)
+
+- **A.** Stage C1–C3 on the workstation only, or the RV cross-target from C1? *Rec: workstation until
+  C3; the RV target exists to keep the fixed-point discipline honest, not to gate C1.*
+- **B.** FreeType stays a named debt through Stage D, or write the outline reader in D? *Rec: stay the
+  debt. The outline reader is a week with no user-visible gain; the AA policy is where the value is.*
+- **C.** Does the shipped build ever contain the oracle? *Rec: never. It lives in the lab and in CI; a
+  binary that can link two rasterisers cannot prove which one it used.*
+- **D.** When C is green, do ktty and the browser go first (they are the ones "begging", his word) or
+  the oldest, steadiest surface? *Rec: kclock/klipd first (small, quiet), then ktty, then the browser —
+  the page renderer should receive a proven rasteriser, not a moving one.*
+
+---
+
+## 10. HOME BASE — the pinned fallback
+
+Pinned 2026-12-23, before any stage work:
+
+    kidulgames   f0105dfa8429   the cabinet; the tattoo walk shipped off; 18/18 frames byte-identical
+    KidulWM      72054938c671   the bezel note and the handoff
+    aig          405407b105f4   this plan, v1
+
+Fallback is `git checkout` of those three on a machine that still has system cairo and libwayland —
+which is every machine we own, because **nothing in this plan removes them from the system. The lab
+never modifies the house.** The failure mode is a wasted week in `aig/lab`, not a broken KSD.
+
+---
+
+## 11. WHAT THIS PLAN OWES
+
+It owes Barticus an honest answer to "are you certain?", and the honest answer is now partly measured
+rather than argued: **the census is certain, the bench is certain, the destination is a good bet with a
+pinned fallback.** Stage A alone pays for itself (no system cairo, backends stripped, the house layer).
+If C3 does not converge, the result is "we own the surface, the operators and the glass; something else
+converts the paths" — still the Cairo factor answered, because the thing we could not see would then be
+the thing we ship.
