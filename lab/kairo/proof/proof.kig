@@ -19,6 +19,18 @@ const W: u32 = 420;
 const H: u32 = 320;
 const SUB: u32 = 8; // sub-scanlines per pixel row
 
+// ── THE WITNESS (law: KidulWM/docs/law/aa-rule.md §2) ──────────────────────────────────────────
+// Pinned from the measurement of 2026-12-23. Drift past these is error.RuleDrifted, not a warning:
+// a law whose whole content is "never change this" needs a mechanical witness, and this is it.
+// The FLAT case is pinned tightly because it is exact integer/linear geometry (short, portable).
+// The CURVE case carries slack because the circle comes from libm sin/cos, which is not ours.
+const PIN_FLAT_MAX: u32 = 7;
+const PIN_FLAT_PX: usize = 96; // measured 88
+const PIN_CURVE_MAX: u32 = 12;
+const PIN_CURVE_PX: usize = 320; // measured 253
+const PIN_FILL_RATIO: f64 = 6.0; // measured 3.1x; 6.0 catches a 2x regression
+const PIN_BLIT_RATIO: f64 = 1.0; // measured 0.33x: a blit may never be slower than cairo
+
 // ── a premultiplied ARGB32 target (cairo's own layout: B,G,R,A on a little-endian box) ──
 
 const Img = struct {
@@ -443,6 +455,49 @@ pub fn main() void {
         "SPEED    cairo {d:.3} ms/fill   kig {d:.3} ms/fill   ratio {d:.2}x\n",
         .{ @as(f64, @floatFromInt(t_cairo)) / 1000.0 / f_iters, @as(f64, @floatFromInt(t_kig)) / 1000.0 / f_iters, @as(f64, @floatFromInt(t_kig)) / @as(f64, @floatFromInt(t_cairo)) },
     );
+
+    // ── 6. THE WITNESS ──
+    var checks: u32 = 0;
+    var fails: u32 = 0;
+    const ratios_ok = @as(f64, @floatFromInt(t_kig)) / @as(f64, @floatFromInt(t_cairo));
+    const blit_ratio = @as(f64, @floatFromInt(nowUs() - t_blit_s)) / @as(f64, @floatFromInt(t_blit_cairo));
+
+    checks += 1;
+    if (d_flat.max > PIN_FLAT_MAX) {
+        fails += 1;
+        std.debug.print("FAIL parity-flat-max: {d} > {d}\n", .{ d_flat.max, PIN_FLAT_MAX });
+    }
+    checks += 1;
+    if (d_flat.over2 > PIN_FLAT_PX) {
+        fails += 1;
+        std.debug.print("FAIL parity-flat-px: {d} > {d}\n", .{ d_flat.over2, PIN_FLAT_PX });
+    }
+    checks += 1;
+    if (d_curve.max > PIN_CURVE_MAX) {
+        fails += 1;
+        std.debug.print("FAIL parity-curve-max: {d} > {d}\n", .{ d_curve.max, PIN_CURVE_MAX });
+    }
+    checks += 1;
+    if (d_curve.over2 > PIN_CURVE_PX) {
+        fails += 1;
+        std.debug.print("FAIL parity-curve-px: {d} > {d}\n", .{ d_curve.over2, PIN_CURVE_PX });
+    }
+    checks += 1;
+    if (ratios_ok > PIN_FILL_RATIO) {
+        fails += 1;
+        std.debug.print("FAIL fill-ratio: {d:.2}x > {d:.2}x\n", .{ ratios_ok, PIN_FILL_RATIO });
+    }
+    checks += 1;
+    if (blit_ratio > PIN_BLIT_RATIO) {
+        fails += 1;
+        std.debug.print("FAIL blit-ratio: {d:.2}x > {d:.2}x\n", .{ blit_ratio, PIN_BLIT_RATIO });
+    }
+
+    std.debug.print("RESULT: {d} checks, {d} failures\n", .{ checks, fails });
+    if (fails != 0) {
+        std.debug.print("error.RuleDrifted — see docs/law/aa-rule.md §2\n", .{});
+        std.process.exit(1);
+    }
 
     c.cairo_destroy(cr);
     c.cairo_surface_destroy(s_ref);

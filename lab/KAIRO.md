@@ -1,5 +1,9 @@
 # KAIRO — the materials (v2)
 
+**THE RULE IS LAW:** `KidulWM/docs/law/aa-rule.md` (LOCKED 2026-12-23, Barticus, GSI) fixes the AA
+rule, the measured gate, the mandated rasteriser shape and the bench witness. This plan is the
+campaign around that law — it may not contradict it.
+
 KidulLabs task 1. Status: PLAN (research), **not law** — it becomes house code only through the
 crossover gate, and only if it earns it. Home: the lab (`aig/lab`), because that is where an
 experiment that may fail belongs.
@@ -259,7 +263,17 @@ It is not the campaign. It is the thing that says whether the campaign is possib
 
 ---
 
-## 9. OPEN QUESTIONS (recommendation first)
+## 9. RULINGS — ANSWERED 2026-12-23
+
+Barticus: "yes to your recs >>> with gsi >>>". All four closed, and the AA rule is now house law
+(`KidulWM/docs/law/aa-rule.md`, LOCKED 2026-12-23) with a witness that was negative-tested three ways.
+
+- **A.** C1–C3 on the workstation; the RV cross-target after C3. **RULED yes.**
+- **B.** FreeType stays a named debt through Stage D (no outline reader in D). **RULED yes.**
+- **C.** The oracle is never shipped — lab and CI only. **RULED yes.**
+- **D.** kclock/klipd first, then ktty, then the browser. **RULED yes.**
+
+The recs are kept below as the record of what was asked, not as open questions.
 
 - **A.** Stage C1–C3 on the workstation only, or the RV cross-target from C1? *Rec: workstation until
   C3; the RV target exists to keep the fixed-point discipline honest, not to gate C1.*
