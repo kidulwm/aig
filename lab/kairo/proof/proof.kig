@@ -18,6 +18,7 @@ const c = @import("c");
 const W: u32 = 420;
 const H: u32 = 320;
 const SUB: u32 = 8; // sub-scanlines per pixel row
+const SAMPLE_NUDGE: f64 = 1e-9; // cairo's ANTIALIAS_NONE sample sits a hair ABOVE the pixel centre; see C2
 
 // ── THE WITNESS (law: KidulWM/docs/law/aa-rule.md §2) ──────────────────────────────────────────
 // Pinned from the measurement of 2026-12-23. Drift past these is error.RuleDrifted, not a warning:
@@ -30,6 +31,10 @@ const PIN_CURVE_MAX: u32 = 12;
 const PIN_CURVE_PX: usize = 320; // measured 253
 const PIN_RECT_MAX: u32 = 0; // C1: an axis-aligned opaque rect must be BYTE-IDENTICAL
 const PIN_RECT_PX: usize = 0;
+const PIN_C2_MAX: u32 = 0; // C2 exact geometry (integer + fractional chamfer): the scanner alone must be 0-diff
+const PIN_C2_PX: usize = 0;
+const PIN_ODD_MAX: u32 = 184; // C2 irrational geometry (64-gon): a crossing can land inside cairo's 24.8
+const PIN_ODD_PX: usize = 4; // fixed-point whisker of a sample centre. We do not chase its quantiser.
 const PIN_FILL_RATIO: f64 = 6.0; // measured 3.1x; 6.0 catches a 2x regression
 const PIN_BLIT_RATIO: f64 = 1.0; // measured 0.33x: a blit may never be slower than cairo
 
@@ -243,6 +248,80 @@ fn fillPoly(img: Img, rowbuf: []u32, poly: *const Poly, col: [3]u8) void {
 
 // ── the geometry both sides draw ──
 
+fn cairoPoly(cr: *c.cairo_t, poly: *const Poly) void {
+    c.cairo_move_to(cr, poly.p[0][0], poly.p[0][1]);
+    var i: usize = 1;
+    while (i < poly.n) : (i += 1) c.cairo_line_to(cr, poly.p[i][0], poly.p[i][1]);
+    c.cairo_close_path(cr);
+}
+
+// C2 — the rasteriser with the AA rule switched OFF. One sample per row, at the pixel centre:
+// a pixel is covered iff its centre is inside the polygon. That is what ANTIALIAS_NONE means, and
+// because both sides draw the SAME polygon, anything left over is the scan converter, not the geometry.
+fn fillPolyNoAA(img: Img, poly: *const Poly, col: [3]u8) void {
+    var bx0: f64 = poly.p[0][0];
+    var by0: f64 = poly.p[0][1];
+    var bx1: f64 = poly.p[0][0];
+    var by1: f64 = poly.p[0][1];
+    var bi: usize = 1;
+    while (bi < poly.n) : (bi += 1) {
+        bx0 = @min(bx0, poly.p[bi][0]);
+        by0 = @min(by0, poly.p[bi][1]);
+        bx1 = @max(bx1, poly.p[bi][0]);
+        by1 = @max(by1, poly.p[bi][1]);
+    }
+    const ry0: u32 = @intFromFloat(@max(0.0, @floor(by0)));
+    const ry1: u32 = @min(img.h, @as(u32, @intFromFloat(@ceil(by1)))); // ceil, not ceil+1: a row past the
+    // shape finds zero crossings and would be reported as a non-simple polygon, which it is not.
+    const wf: f64 = @floatFromInt(img.w);
+    const word: u32 = @as(u32, col[2]) | (@as(u32, col[1]) << 8) | (@as(u32, col[0]) << 16) | (@as(u32, 255) << 24);
+
+    var skipped: u32 = 0; // rows the simple-polygon path could not take (counted, never silent)
+    var y: u32 = ry0;
+    while (y < ry1) : (y += 1) {
+        const sy = @as(f64, @floatFromInt(y)) + 0.5 - SAMPLE_NUDGE;
+        var cx: [2]f64 = undefined;
+        var nc: u32 = 0;
+        var i: usize = 0;
+        while (i < poly.n) : (i += 1) {
+            const a = poly.p[i];
+            const b = poly.p[if (i + 1 == poly.n) 0 else i + 1];
+            // the same half-open rule as the AA path: top edge in, bottom edge out
+            if ((a[1] <= sy) != (b[1] <= sy)) {
+                if (nc < 2) cx[nc] = a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                nc += 1;
+            }
+        }
+        if (nc == 0) continue; // the bbox's first/last row can sit outside a fractional shape
+        if (nc != 2) {
+            skipped += 1;
+            std.debug.print("  skip row {d}: nc={d}\n", .{ y, nc });
+            continue;
+        }
+        var xa = cx[0];
+        var xb = cx[1];
+        if (xa > xb) {
+            const t = xa;
+            xa = xb;
+            xb = t;
+        }
+        // centre sampling, boundary INCLUDED (centre <= xb): a 45-degree edge on integer geometry lands
+        // exactly on a pixel centre once per row — 88 pixels on the chamfer — and which side that pixel
+        // falls on is decided by the y-nudge above, not by this test. Measured, not assumed.
+        var x0: i64 = @intFromFloat(@ceil(xa - 0.5));
+        const x1: i64 = @as(i64, @intFromFloat(@floor(xb - 0.5))) + 1;
+        if (x0 < 0) x0 = 0;
+        var xe: i64 = x1;
+        if (xe > @as(i64, @intFromFloat(wf))) xe = @intFromFloat(wf);
+        var xw: i64 = x0;
+        var row32: [*]u32 = @ptrCast(@alignCast(&img.px[@as(usize, y) * img.stride]));
+        while (xw < xe) : (xw += 1) row32[@intCast(xw)] = word;
+    }
+    if (skipped > 0) std.debug.print("  (no-AA: {d} row(s) skipped — non-simple polygon)\n", .{skipped});
+}
+
+// ── the geometry both sides draw ──
+
 fn chamferPoly(p: *Poly, x0: f64, y0: f64, x1: f64, y1: f64, ch: f64) void {
     p.n = 0;
     p.add(x0 + ch, y0);
@@ -373,6 +452,48 @@ pub fn main() void {
     fillPoly(img_kig, rowbuf[0..], &p_rect, ink);
     const d_rect = diff(img_ref, img_kig);
     std.debug.print("C1 RECT  max {d}  differing {d} of {d}\n", .{ d_rect.max, d_rect.over0, d_rect.px_total });
+
+    // ── 1c. C2 — the SAME polygon on both sides, antialiasing OFF. Cairo gets our vertices, not its own
+    // arcs, so a difference here is the scan converter and nothing else. Three shapes, because they fail
+    // differently: straight sides plus 45-degree corners, the same at a fractional origin, and a 64-gon.
+    var c2_exact_max: u32 = 0;
+    var c2_exact_px: usize = 0;
+    var c2_odd_max: u32 = 0;
+    var c2_odd_px: usize = 0;
+    {
+        var p_ch = Poly{};
+        chamferPoly(&p_ch, 40.0, 36.0, 380.0, 284.0, 44.0);
+        var p_sub = Poly{};
+        chamferPoly(&p_sub, 40.3, 36.7, 379.6, 283.4, 44.0);
+        var p_64 = Poly{};
+        circlePoly(&p_64, 210.0, 160.0, 92.0, 64);
+        const shapes = [_]struct { name: []const u8, poly: *const Poly, exact: bool }{
+            .{ .name = "CHAMFER ", .poly = &p_ch, .exact = true },
+            .{ .name = "SUBPX   ", .poly = &p_sub, .exact = true },
+            .{ .name = "POLY64  ", .poly = &p_64, .exact = false },
+        };
+        for (shapes) |sh| {
+            img_ref.fillOpaque(bg);
+            img_kig.fillOpaque(bg);
+            c.cairo_new_path(cr);
+            c.cairo_set_antialias(cr, c.ANTIALIAS_NONE);
+            cairoPoly(cr, sh.poly);
+            c.cairo_set_source_rgba(cr, 196.0 / 255.0, 210.0 / 255.0, 190.0 / 255.0, 1.0);
+            c.cairo_fill(cr);
+            c.cairo_surface_flush(s_ref);
+            fillPolyNoAA(img_kig, sh.poly, ink);
+            const d = diff(img_ref, img_kig);
+            std.debug.print("C2 {s} max {d}  differing {d} of {d}\n", .{ sh.name, d.max, d.over0, d.px_total });
+            if (sh.exact) {
+                if (d.max > c2_exact_max) c2_exact_max = d.max;
+                c2_exact_px += d.over0;
+            } else {
+                if (d.max > c2_odd_max) c2_odd_max = d.max;
+                c2_odd_px += d.over0;
+            }
+        }
+        c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
+    }
 
     // ── 2. the straight-edged house shape: the honest parity candidate ──
     var pc = Poly{};
@@ -508,6 +629,21 @@ pub fn main() void {
     if (d_curve.over2 > PIN_CURVE_PX) {
         fails += 1;
         std.debug.print("FAIL parity-curve-px: {d} > {d}\n", .{ d_curve.over2, PIN_CURVE_PX });
+    }
+    checks += 1;
+    if (c2_exact_max > PIN_C2_MAX) {
+        fails += 1;
+        std.debug.print("FAIL c2-exact-max: {d} > {d} (same polygon, no AA — the scanner alone must agree)\n", .{ c2_exact_max, PIN_C2_MAX });
+    }
+    checks += 1;
+    if (c2_exact_px > PIN_C2_PX) {
+        fails += 1;
+        std.debug.print("FAIL c2-exact-px: {d} > {d}\n", .{ c2_exact_px, PIN_C2_PX });
+    }
+    checks += 1;
+    if (c2_odd_max > PIN_ODD_MAX or c2_odd_px > PIN_ODD_PX) {
+        fails += 1;
+        std.debug.print("FAIL c2-odd: max {d}/px {d} over {d}/{d} (irrational vertices drifted — the 24.8 whisker is 4 px, not ten)\n", .{ c2_odd_max, c2_odd_px, PIN_ODD_MAX, PIN_ODD_PX });
     }
     checks += 1;
     if (d_rect.max > PIN_RECT_MAX) {
