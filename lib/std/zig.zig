@@ -56,6 +56,10 @@ pub const c_translation = struct {
 
 pub const default_local_zig_cache_basename = ".zig-cache";
 pub const build_zig_basename = "build.zig";
+/// The build script wears the language's name. A directory holding `build.kig`
+/// is a Kig project; `build.zig` is still accepted so the fleet converts one
+/// tree at a time (see `Maker.findBuildRoot`, which prefers this name).
+pub const build_kig_basename = "build.kig";
 
 pub const SrcHasher = std.crypto.hash.Blake3;
 pub const SrcHash = [16]u8;
@@ -1738,16 +1742,16 @@ pub fn resolveGlobalCacheDir(arena: Allocator, environ_map: *const std.process.E
 pub fn resolveSuitableLocalCacheDir(arena: Allocator, io: Io, cwd: []const u8) Allocator.Error!?[]u8 {
     var cur_dir = cwd;
     while (true) {
-        const joined = try Dir.path.join(arena, &.{ cur_dir, build_zig_basename });
-        if (Dir.cwd().access(io, joined, .{})) |_| {
-            return try Dir.path.join(arena, &.{ cur_dir, default_local_zig_cache_basename });
-        } else |err| switch (err) {
-            error.FileNotFound => {
-                cur_dir = Dir.path.dirname(cur_dir) orelse return null;
-                continue;
-            },
-            else => return null,
+        for ([_][]const u8{ build_kig_basename, build_zig_basename }) |cand| {
+            const joined = try Dir.path.join(arena, &.{ cur_dir, cand });
+            if (Dir.cwd().access(io, joined, .{})) |_| {
+                return try Dir.path.join(arena, &.{ cur_dir, default_local_zig_cache_basename });
+            } else |err| switch (err) {
+                error.FileNotFound => continue,
+                else => return null,
+            }
         }
+        cur_dir = Dir.path.dirname(cur_dir) orelse return null;
     }
 }
 

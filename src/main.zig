@@ -75,7 +75,7 @@ const normal_usage =
     \\
     \\Commands:
     \\
-    \\  build            Build project from build.zig
+    \\  build            Build project from build.kig (build.zig still accepted)
     \\  fetch            Copy a package into global cache and print its hash
     \\  init             Initialize a Zig package in the current directory
     \\

@@ -4061,39 +4061,41 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) !Build
             .close_directory = false,
         };
     }
-    // Search up parent directories until we find build.zig.
+    // Search up parent directories until we find a build script. THE KIG NAME
+    // COMES FIRST: a directory holding build.kig is a Kig project. build.zig is
+    // still accepted so the fleet converts one tree at a time.
     var dirname: ?[]const u8 = null;
     while (true) {
-        const joined_path = if (dirname) |d|
-            try Dir.path.join(arena, &.{ d, build_zig_basename })
-        else
-            build_zig_basename;
-        if (Io.Dir.cwd().access(io, joined_path, .{})) |_| {
-            const dir = if (dirname) |d|
-                Io.Dir.cwd().openDir(io, d, .{}) catch |err| {
-                    fatal("unable to open directory while searching for build.zig file, {q}: {t}", .{ d, err });
-                }
+        for ([_][]const u8{ std.zig.build_kig_basename, build_zig_basename }) |cand| {
+            const joined_path = if (dirname) |d|
+                try Dir.path.join(arena, &.{ d, cand })
             else
-                Io.Dir.cwd();
-            return .{
-                .build_zig_basename = build_zig_basename,
-                .directory = .{
-                    .path = dirname,
-                    .handle = dir,
-                },
-                .close_directory = dirname != null,
-            };
-        } else |err| switch (err) {
-            error.FileNotFound => {
-                dirname = Dir.path.dirname(dirname orelse options.cwd_path) orelse {
-                    log.info("initialize {s} template file with \"zig init\"", .{std.zig.build_zig_basename});
-                    log.info("see \"zig --help\" for more options", .{});
-                    fatal("no build.zig file found, in the current directory or any parent directories", .{});
+                cand;
+            if (Io.Dir.cwd().access(io, joined_path, .{})) |_| {
+                const dir = if (dirname) |d|
+                    Io.Dir.cwd().openDir(io, d, .{}) catch |err| {
+                        fatal("unable to open directory while searching for a build script, {q}: {t}", .{ d, err });
+                    }
+                else
+                    Io.Dir.cwd();
+                return .{
+                    .build_zig_basename = cand,
+                    .directory = .{
+                        .path = dirname,
+                        .handle = dir,
+                    },
+                    .close_directory = dirname != null,
                 };
-                continue;
-            },
-            else => |e| return e,
+            } else |err| switch (err) {
+                error.FileNotFound => continue,
+                else => |e| return e,
+            }
         }
+        dirname = Dir.path.dirname(dirname orelse options.cwd_path) orelse {
+            log.info("write a {s} (or a {s}) with \"kig init\"", .{ std.zig.build_kig_basename, std.zig.build_zig_basename });
+            log.info("see \"kig --help\" for more options", .{});
+            fatal("no build.kig or build.zig found, in the current directory or any parent directories", .{});
+        };
     }
 }
 
