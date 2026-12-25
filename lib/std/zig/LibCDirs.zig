@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 
 const std = @import("../std.zig");
 const Io = std.Io;
-const LibCInstallation = std.zig.LibCInstallation;
+const LibCInstallation = std.Kig.LibCInstallation;
 const Allocator = std.mem.Allocator;
 const Path = std.Build.Cache.Path;
 
@@ -52,7 +52,7 @@ pub fn detect(
                 // We tried to integrate with the native system C compiler,
                 // however, it is not installed. So we must rely on our bundled
                 // libc files.
-                if (std.zig.target.canBuildLibC(target)) {
+                if (std.Kig.target.canBuildLibC(target)) {
                     return detectFromBuilding(arena, zig_lib_dir, target);
                 }
                 return e;
@@ -64,7 +64,7 @@ pub fn detect(
 
     // If not linking system libraries, build and provide our own libc by
     // default if possible.
-    if (std.zig.target.canBuildLibC(target)) {
+    if (std.Kig.target.canBuildLibC(target)) {
         return detectFromBuilding(arena, zig_lib_dir, target);
     }
 
@@ -166,24 +166,24 @@ pub fn detectFromBuilding(arena: Allocator, zig_lib_dir: Path, target: *const st
     const generic_name = libCGenericName(target);
     // Some architecture families are handled by the same set of headers.
     const arch_name = if (target.isMuslLibC() or target.isWasiLibC())
-        std.zig.target.muslArchNameHeaders(target.cpu.arch)
+        std.Kig.target.muslArchNameHeaders(target.cpu.arch)
     else if (target.isGnuLibC())
-        std.zig.target.glibcArchNameHeaders(target.cpu.arch)
+        std.Kig.target.glibcArchNameHeaders(target.cpu.arch)
     else if (target.isFreeBSDLibC())
-        std.zig.target.freebsdArchNameHeaders(target.cpu.arch)
+        std.Kig.target.freebsdArchNameHeaders(target.cpu.arch)
     else if (target.isNetBSDLibC())
-        std.zig.target.netbsdArchNameHeaders(target.cpu.arch)
+        std.Kig.target.netbsdArchNameHeaders(target.cpu.arch)
     else if (target.isOpenBSDLibC())
-        std.zig.target.openbsdArchNameHeaders(target.cpu.arch)
+        std.Kig.target.openbsdArchNameHeaders(target.cpu.arch)
     else
         @tagName(target.cpu.arch);
     const os_name = @tagName(target.os.tag);
     const abi_name = if (target.isMuslLibC())
-        std.zig.target.muslAbiNameHeaders(target.abi)
+        std.Kig.target.muslAbiNameHeaders(target.abi)
     else if (target.isGnuLibC())
-        std.zig.target.glibcAbiNameHeaders(target.abi)
+        std.Kig.target.glibcAbiNameHeaders(target.abi)
     else if (target.isNetBSDLibC())
-        std.zig.target.netbsdAbiNameHeaders(target.abi)
+        std.Kig.target.netbsdAbiNameHeaders(target.abi)
     else
         @tagName(target.abi);
     const arch_include_dir = try arena.print("{f}" ++ s ++ "libc" ++ s ++ "include" ++ s ++ "{s}-{s}-{s}", .{
@@ -192,7 +192,7 @@ pub fn detectFromBuilding(arena: Allocator, zig_lib_dir: Path, target: *const st
     const generic_include_dir = try arena.print("{f}" ++ s ++ "libc" ++ s ++ "include" ++ s ++ "generic-{s}", .{
         zig_lib_dir, generic_name,
     });
-    const generic_arch_name = std.zig.target.osArchName(target);
+    const generic_arch_name = std.Kig.target.osArchName(target);
     const arch_os_include_dir = try arena.print("{f}" ++ s ++ "libc" ++ s ++ "include" ++ s ++ "{s}-{s}-any", .{
         zig_lib_dir, generic_arch_name, os_name,
     });

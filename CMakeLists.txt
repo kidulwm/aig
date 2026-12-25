@@ -306,7 +306,7 @@ set(ZIG_STAGE2_SOURCES
     lib/std/time.zig
     lib/std/treap.zig
     lib/std/unicode.zig
-    lib/std/zig.zig
+    lib/std/Kig.zig
     lib/std/zig/Ast.zig
     lib/std/zig/Ast/Render.zig
     lib/std/zig/AstGen.zig

@@ -3406,13 +3406,13 @@ const Parse = @This();
 const std = @import("../std.zig");
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const Node = Ast.Node;
 const AstError = Ast.Error;
 const TokenIndex = Ast.TokenIndex;
 const OptionalTokenIndex = Ast.OptionalTokenIndex;
 const ExtraIndex = Ast.ExtraIndex;
-const Token = std.zig.Token;
+const Token = std.Kig.Token;
 
 test {
     _ = @import("parser_test.zig");

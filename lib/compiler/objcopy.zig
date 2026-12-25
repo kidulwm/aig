@@ -9,7 +9,7 @@ const Allocator = std.mem.Allocator;
 const File = std.Io.File;
 const assert = std.debug.assert;
 const fatal = std.process.fatal;
-const Server = std.zig.Server;
+const Server = std.Kig.Server;
 
 var stdin_buffer: [1024]u8 = undefined;
 var stdout_buffer: [1024]u8 = undefined;
@@ -234,7 +234,7 @@ fn cmdObjCopy(arena: Allocator, io: Io, args: []const []const u8) !void {
                     // The build system already knows what the output is at this point, we
                     // only need to communicate that the process has finished.
                     // Use the empty error bundle to indicate that the update is done.
-                    try server.serveErrorBundle(.error_bundle, std.zig.ErrorBundle.empty);
+                    try server.serveErrorBundle(.error_bundle, std.Kig.ErrorBundle.empty);
                 },
                 else => fatal("unsupported message: {t}", .{hdr.tag}),
             }

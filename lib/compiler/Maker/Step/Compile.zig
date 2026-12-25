@@ -21,7 +21,7 @@ zig_process: ?*Step.ZigProcess = null,
 /// Populated by InstallArtifact.
 installed_path: ?Path = null,
 /// Populated by `make`, used by `Run`.
-config: ?std.zig.Server.Message.Config = null,
+config: ?std.Kig.Server.Message.Config = null,
 
 pub fn make(
     compile: *Compile,
@@ -102,7 +102,7 @@ fn updateGeneratedFile(
     o_hex_digest: *const std.Build.Cache.HexDigest,
     target: *const Configuration.TargetQuery,
     opt_gf: ?Configuration.GeneratedFileIndex,
-    ea: std.zig.EmitArtifact,
+    ea: std.Kig.EmitArtifact,
 ) Allocator.Error!void {
     const gf = opt_gf orelse return;
     const conf = &maker.scanned_config.configuration;
@@ -954,7 +954,7 @@ pub fn rebuildInFuzzMode(
     step.clearResultStderr(gpa);
     step.clearErrorBundle(gpa);
     step.result_error_bundle.deinit(gpa);
-    step.result_error_bundle = std.zig.ErrorBundle.empty;
+    step.result_error_bundle = std.Kig.ErrorBundle.empty;
 
     step.clearFailedCommand(gpa);
 

@@ -1,7 +1,7 @@
 //! Utilities shared between compiler sub-commands
 const std = @import("std");
 const aro = @import("aro");
-const ErrorBundle = std.zig.ErrorBundle;
+const ErrorBundle = std.Kig.ErrorBundle;
 
 pub fn aroDiagnosticsToErrorBundle(
     d: *const aro.Diagnostics,

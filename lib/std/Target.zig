@@ -453,7 +453,7 @@ pub const Os = struct {
                             .min = blk: {
                                 const default_min: std.SemanticVersion = .{ .major = 5, .minor = 10, .patch = 0 };
 
-                                for (std.zig.target.available_libcs) |libc| {
+                                for (std.Kig.target.available_libcs) |libc| {
                                     if (libc.arch != arch or libc.os != tag or libc.abi != abi) continue;
 
                                     if (libc.os_ver) |min| {
@@ -489,7 +489,7 @@ pub const Os = struct {
                                 else => .{ .major = 2, .minor = 31, .patch = 0 },
                             };
 
-                            for (std.zig.target.available_libcs) |libc| {
+                            for (std.Kig.target.available_libcs) |libc| {
                                 if (libc.os != tag or libc.arch != arch or libc.abi != abi) continue;
 
                                 if (libc.glibc_min) |min| {
@@ -523,7 +523,7 @@ pub const Os = struct {
                         .min = blk: {
                             const default_min: std.SemanticVersion = .{ .major = 14, .minor = 0, .patch = 0 };
 
-                            for (std.zig.target.available_libcs) |libc| {
+                            for (std.Kig.target.available_libcs) |libc| {
                                 if (libc.arch != arch or libc.os != tag or libc.abi != abi) continue;
 
                                 if (libc.os_ver) |min| {
@@ -541,7 +541,7 @@ pub const Os = struct {
                         .min = blk: {
                             const default_min: std.SemanticVersion = .{ .major = 10, .minor = 1, .patch = 0 };
 
-                            for (std.zig.target.available_libcs) |libc| {
+                            for (std.Kig.target.available_libcs) |libc| {
                                 if (libc.arch != arch or libc.os != tag or libc.abi != abi) continue;
 
                                 if (libc.os_ver) |min| {
@@ -559,7 +559,7 @@ pub const Os = struct {
                         .min = blk: {
                             const default_min: std.SemanticVersion = .{ .major = 7, .minor = 8, .patch = 0 };
 
-                            for (std.zig.target.available_libcs) |libc| {
+                            for (std.Kig.target.available_libcs) |libc| {
                                 if (libc.arch != arch or libc.os != tag or libc.abi != abi) continue;
 
                                 if (libc.os_ver) |min| {
@@ -2201,22 +2201,22 @@ pub fn zigTriple(target: *const Target, allocator: Allocator) Allocator.Error![]
     return Query.fromTarget(target).zigTriple(allocator);
 }
 
-/// Deprecated; to be removed in 0.18.0. Use `std.zig.target.hurdTupleSimple` instead.
+/// Deprecated; to be removed in 0.18.0. Use `std.Kig.target.hurdTupleSimple` instead.
 pub fn hurdTupleSimple(allocator: Allocator, arch: Cpu.Arch, abi: Abi) ![]u8 {
     return std.fmt.allocPrint(allocator, "{s}-{s}", .{ @tagName(arch), @tagName(abi) });
 }
 
-/// Deprecated; to be removed in 0.18.0. Use `std.zig.target.hurdTuple` instead.
+/// Deprecated; to be removed in 0.18.0. Use `std.Kig.target.hurdTuple` instead.
 pub fn hurdTuple(target: *const Target, allocator: Allocator) ![]u8 {
     return hurdTupleSimple(allocator, target.cpu.arch, target.abi);
 }
 
-/// Deprecated; to be removed in 0.18.0. Use `std.zig.target.linuxTripleSimple` instead.
+/// Deprecated; to be removed in 0.18.0. Use `std.Kig.target.linuxTripleSimple` instead.
 pub fn linuxTripleSimple(allocator: Allocator, arch: Cpu.Arch, os_tag: Os.Tag, abi: Abi) ![]u8 {
     return std.fmt.allocPrint(allocator, "{s}-{s}-{s}", .{ @tagName(arch), @tagName(os_tag), @tagName(abi) });
 }
 
-/// Deprecated; to be removed in 0.18.0. Use `std.zig.target.linuxTriple` instead.
+/// Deprecated; to be removed in 0.18.0. Use `std.Kig.target.linuxTriple` instead.
 pub fn linuxTriple(target: *const Target, allocator: Allocator) ![]u8 {
     return linuxTripleSimple(allocator, target.cpu.arch, target.os.tag, target.abi);
 }

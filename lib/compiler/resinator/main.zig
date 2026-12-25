@@ -638,9 +638,9 @@ fn getIncludePaths(
                     .cpu_arch = includes_arch,
                     .abi = .msvc,
                 };
-                const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+                const target = std.Kig.resolveTargetQueryOrFatal(io, target_query);
                 const is_native_abi = target_query.isNativeAbi();
-                const detected_libc = std.zig.LibCDirs.detect(arena, io, .{ .root_dir = .cwd(), .sub_path = zig_lib_dir }, &target, is_native_abi, true, null, environ_map) catch {
+                const detected_libc = std.Kig.LibCDirs.detect(arena, io, .{ .root_dir = .cwd(), .sub_path = zig_lib_dir }, &target, is_native_abi, true, null, environ_map) catch {
                     if (includes == .any) {
                         // fall back to mingw
                         includes = .gnu;
@@ -664,9 +664,9 @@ fn getIncludePaths(
                     .cpu_arch = includes_arch,
                     .abi = .gnu,
                 };
-                const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+                const target = std.Kig.resolveTargetQueryOrFatal(io, target_query);
                 const is_native_abi = target_query.isNativeAbi();
-                const detected_libc = std.zig.LibCDirs.detect(
+                const detected_libc = std.Kig.LibCDirs.detect(
                     arena,
                     io,
                     .{ .root_dir = .cwd(), .sub_path = zig_lib_dir },
@@ -685,11 +685,11 @@ fn getIncludePaths(
     }
 }
 
-const ErrorBundle = std.zig.ErrorBundle;
+const ErrorBundle = std.Kig.ErrorBundle;
 const SourceMappings = @import("source_mapping.zig").SourceMappings;
 
 const ErrorHandler = union(enum) {
-    server: std.zig.Server,
+    server: std.Kig.Server,
     stderr,
 
     pub fn emitCliDiagnostics(

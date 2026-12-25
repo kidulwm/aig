@@ -56,7 +56,7 @@ pending_deps: u32 = undefined,
 
 /// Array list and internal memory owned by process arena.
 result_error_msgs: std.ArrayList([]const u8) = .empty,
-result_error_bundle: std.zig.ErrorBundle = .empty,
+result_error_bundle: std.Kig.ErrorBundle = .empty,
 /// Owned by `Maker.gpa`.
 result_stderr: []const u8 = "",
 result_cached: bool = false,
@@ -414,10 +414,10 @@ pub fn setFailedCommand(
     s: *Step,
     gpa: Allocator,
     argv: []const []const u8,
-    options: std.zig.AllocPrintCmdOptions,
+    options: std.Kig.AllocPrintCmdOptions,
 ) void {
     s.clearFailedCommand(gpa);
-    s.result_failed_command = std.zig.allocPrintCmd(gpa, argv, options) catch |err| switch (err) {
+    s.result_failed_command = std.Kig.allocPrintCmd(gpa, argv, options) catch |err| switch (err) {
         error.OutOfMemory => {
             s.result_oom = true;
             return;
@@ -605,7 +605,7 @@ fn zigProcessUpdate(step_index: Configuration.Step.Index, maker: *Maker, zp: *Zi
     var result: OptCacheDigest = .{ .bin = null };
     var eos_err: error{EndOfStream}!void = {};
 
-    var client: std.zig.Client = .{
+    var client: std.Kig.Client = .{
         .in = zp.multi_reader.reader(0),
         .out = undefined,
     };
@@ -639,16 +639,16 @@ fn zigProcessUpdate(step_index: Configuration.Step.Index, maker: *Maker, zp: *Zi
             .config => switch (s.extended) {
                 else => unreachable,
                 .compile => |*compile| compile.config =
-                    body_r.takeStruct(std.zig.Server.Message.Config, .little) catch unreachable,
+                    body_r.takeStruct(std.Kig.Server.Message.Config, .little) catch unreachable,
                 .translate_c => {},
             },
             .error_bundle => {
-                s.result_error_bundle = try std.zig.Server.allocErrorBundle(gpa, body);
+                s.result_error_bundle = try std.Kig.Server.allocErrorBundle(gpa, body);
                 // This message indicates the end of the update.
                 if (watch) break;
             },
             .emit_digest => {
-                const emit_digest = body_r.takeStruct(std.zig.Server.Message.EmitDigest, .little) catch unreachable;
+                const emit_digest = body_r.takeStruct(std.Kig.Server.Message.EmitDigest, .little) catch unreachable;
                 const digest = body_r.takeArray(Cache.bin_digest_len) catch unreachable;
                 s.result_cached = emit_digest.flags.cache_hit;
                 result = .{ .bin = digest.* };
@@ -659,7 +659,7 @@ fn zigProcessUpdate(step_index: Configuration.Step.Index, maker: *Maker, zp: *Zi
                 const conf_step = step_index.ptr(conf);
                 var it = std.mem.splitScalar(u8, body, 0);
                 while (it.next()) |prefixed_path| {
-                    const prefix_index: std.zig.Server.Message.PathPrefix = @fromBackingInt(@intCast(prefixed_path[0] - 1));
+                    const prefix_index: std.Kig.Server.Message.PathPrefix = @fromBackingInt(@intCast(prefixed_path[0] - 1));
                     const sub_path = try arena.dupe(u8, prefixed_path[1..]);
                     const sub_path_dirname = Dir.path.dirname(sub_path) orelse "";
                     switch (prefix_index) {
@@ -711,7 +711,7 @@ fn zigProcessUpdate(step_index: Configuration.Step.Index, maker: *Maker, zp: *Zi
                 }
             },
             .time_report => if (maker.web_server) |ws| {
-                const tr = body_r.takeStruct(std.zig.Server.Message.TimeReport, .little) catch unreachable;
+                const tr = body_r.takeStruct(std.Kig.Server.Message.TimeReport, .little) catch unreachable;
                 ws.updateTimeReportCompile(.{
                     .compile_step = step_index,
                     .use_llvm = tr.flags.use_llvm,
@@ -753,8 +753,8 @@ fn clearZigProcess(s: *Step) void {
     }).* = null;
 }
 
-fn sendMessage(io: Io, file: Io.File, tag: std.zig.Client.Message.Tag) !void {
-    const header: std.zig.Client.Message.Header = .{
+fn sendMessage(io: Io, file: Io.File, tag: std.Kig.Client.Message.Tag) !void {
+    const header: std.Kig.Client.Message.Header = .{
         .tag = tag,
         .bytes_len = 0,
     };

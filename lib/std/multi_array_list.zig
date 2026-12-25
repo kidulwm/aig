@@ -819,7 +819,7 @@ test "basic usage" {
 test "regression test for @reduce bug" {
     const ally = testing.allocator;
     var list: MultiArrayList(struct {
-        tag: std.zig.Token.Tag,
+        tag: std.Kig.Token.Tag,
         start: u32,
     }) = .empty;
     defer list.deinit(ally);

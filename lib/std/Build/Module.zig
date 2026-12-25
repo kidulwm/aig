@@ -30,7 +30,7 @@ unwind_tables: ?std.builtin.UnwindTables,
 single_threaded: ?bool,
 stack_protector: ?bool,
 stack_check: ?bool,
-sanitize_c: ?std.zig.SanitizeC,
+sanitize_c: ?std.Kig.SanitizeC,
 sanitize_thread: ?bool,
 fuzz: ?bool,
 code_model: std.builtin.CodeModel,
@@ -218,7 +218,7 @@ pub const CreateOptions = struct {
     code_model: std.builtin.CodeModel = .default,
     stack_protector: ?bool = null,
     stack_check: ?bool = null,
-    sanitize_c: ?std.zig.SanitizeC = null,
+    sanitize_c: ?std.Kig.SanitizeC = null,
     sanitize_thread: ?bool = null,
     fuzz: ?bool = null,
     /// Whether to emit machine code that integrates with Valgrind.
@@ -350,11 +350,11 @@ pub fn linkSystemLibrary(
     const arena = graph.arena;
 
     const target = m.requireKnownTarget();
-    if (std.zig.target.isLibCLibName(target, name)) {
+    if (std.Kig.target.isLibCLibName(target, name)) {
         m.link_libc = true;
         return;
     }
-    if (std.zig.target.isLibCxxLibName(target, name)) {
+    if (std.Kig.target.isLibCxxLibName(target, name)) {
         m.link_libcpp = true;
         return;
     }

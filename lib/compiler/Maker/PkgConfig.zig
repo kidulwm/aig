@@ -9,7 +9,7 @@ const Step = @import("Step.zig");
 const Graph = @import("Graph.zig");
 
 mutex: Io.Mutex = .init,
-pkgs: ?std.zig.PkgConfig = null,
+pkgs: ?std.Kig.PkgConfig = null,
 debug: bool = false,
 
 pub const RunError = error{
@@ -17,7 +17,7 @@ pub const RunError = error{
     PkgConfigUnavailable,
 } || Step.ExtendedMakeError;
 
-pub const Result = std.zig.PkgConfig.Parsed;
+pub const Result = std.Kig.PkgConfig.Parsed;
 
 /// Run pkg-config for the given library name and parse the output, returning the arguments
 /// that should be passed to zig to link the given library.
@@ -48,7 +48,7 @@ pub fn run(
         .allow_failure = !force,
     });
 
-    const parsed = std.zig.PkgConfig.parse(arena, stdout) catch |err| switch (err) {
+    const parsed = std.Kig.PkgConfig.parse(arena, stdout) catch |err| switch (err) {
         error.InvalidPkgConfigOutput => {
             if (force) return step.fail(maker, "{s} package {s} invalid output: {s}", .{
                 pkg_config_exe, lib_name, stdout,
@@ -69,7 +69,7 @@ pub fn run(
 }
 
 fn getExe(graph: *const Graph) []const u8 {
-    return std.zig.PkgConfig.exe(&graph.environ_map);
+    return std.Kig.PkgConfig.exe(&graph.environ_map);
 }
 
 fn getPkgs(
@@ -77,7 +77,7 @@ fn getPkgs(
     step: *Step,
     progress_node: std.Progress.Node,
     force: bool,
-) RunError!std.zig.PkgConfig {
+) RunError!std.Kig.PkgConfig {
     const graph = maker.graph;
     const io = graph.io;
     const pc = &maker.pkg_config;
@@ -95,8 +95,8 @@ fn getPkgs(
         .allow_failure = !force,
     });
 
-    var diagnostic: std.zig.PkgConfig.Diagnostic = undefined;
-    const result = std.zig.PkgConfig.init(arena, stdout, &diagnostic) catch |err| switch (err) {
+    var diagnostic: std.Kig.PkgConfig.Diagnostic = undefined;
+    const result = std.Kig.PkgConfig.init(arena, stdout, &diagnostic) catch |err| switch (err) {
         error.InvalidPkgConfigOutput => {
             if (force) return step.fail(maker, "{s}: invalid line({d}): {s}", .{
                 pkg_config_exe, diagnostic.invalid_line_index + 1, diagnostic.invalid_line,

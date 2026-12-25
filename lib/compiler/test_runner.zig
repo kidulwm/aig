@@ -23,7 +23,7 @@ var stdout_writer: Io.File.Writer = undefined;
 const runner_threaded_io: Io = Io.Threaded.global_single_threaded.io();
 
 /// Keep in sync with logic in `std.Build.addRunArtifact` which decides whether
-/// the test runner will communicate with the build runner via `std.zig.Server`.
+/// the test runner will communicate with the build runner via `std.Kig.Server`.
 const need_simple = switch (builtin.zig_backend) {
     .stage2_aarch64,
     .stage2_loongarch,
@@ -79,7 +79,7 @@ fn mainServer(init: std.process.Init.Minimal) !void {
     @disableInstrumentation();
     stdin_reader = .initStreaming(.stdin(), runner_threaded_io, &stdin_buffer);
     stdout_writer = .initStreaming(.stdout(), runner_threaded_io, &stdout_buffer);
-    var server: std.zig.Server = .{
+    var server: std.Kig.Server = .{
         .in = &stdin_reader.interface,
         .out = &stdout_writer.interface,
     };
@@ -139,7 +139,7 @@ fn mainServer(init: std.process.Init.Minimal) !void {
                 // let the build server know we're starting the test now
                 try server.serveStringMessage(.test_started, &.{});
 
-                const TestResults = std.zig.Server.Message.TestResults;
+                const TestResults = std.Kig.Server.Message.TestResults;
                 const status: TestResults.Status = if (test_fn.func()) |v| s: {
                     v;
                     break :s .pass;
@@ -419,7 +419,7 @@ pub fn mainSimple() anyerror!void {
 var is_fuzz_test: bool = undefined;
 var fuzz_runner: if (builtin.fuzz) struct {
     indexes: []u32,
-    server: *std.zig.Server,
+    server: *std.Kig.Server,
     gpa: std.mem.Allocator,
     threaded_io: *Io.Threaded,
     input_poller: Io.Future(Io.Cancelable!void),

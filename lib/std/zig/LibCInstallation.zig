@@ -187,9 +187,9 @@ pub fn findNative(gpa: Allocator, io: Io, args: FindNativeOptions) FindError!Lib
     var self: LibCInstallation = .{};
 
     if (is_darwin and args.target.os.tag.isDarwin()) {
-        if (!std.zig.system.darwin.isSdkInstalled(gpa, io))
+        if (!std.Kig.system.darwin.isSdkInstalled(gpa, io))
             return error.DarwinSdkNotFound;
-        self.darwin_sdk_dir = std.zig.system.darwin.getSdk(gpa, io, args.target) orelse
+        self.darwin_sdk_dir = std.Kig.system.darwin.getSdk(gpa, io, args.target) orelse
             return error.DarwinSdkNotFound;
 
         const sdk = self.darwin_sdk_dir.?;
@@ -198,7 +198,7 @@ pub fn findNative(gpa: Allocator, io: Io, args: FindNativeOptions) FindError!Lib
         self.crt_dir = try fs.path.join(gpa, &.{ sdk, "usr/lib" });
         return self;
     } else if (is_windows) {
-        const sdk = std.zig.WindowsSdk.find(gpa, io, args.target.cpu.arch, args.environ_map) catch |err| switch (err) {
+        const sdk = std.Kig.WindowsSdk.find(gpa, io, args.target.cpu.arch, args.environ_map) catch |err| switch (err) {
             error.NotFound => return error.WindowsSdkNotFound,
             error.PathTooLong => return error.WindowsSdkNotFound,
             error.OutOfMemory => |e| return e,
@@ -376,9 +376,9 @@ fn findNativeIncludeDirWindows(
     self: *LibCInstallation,
     gpa: Allocator,
     io: Io,
-    sdk: std.zig.WindowsSdk,
+    sdk: std.Kig.WindowsSdk,
 ) FindError!void {
-    var install_buf: [2]std.zig.WindowsSdk.Installation = undefined;
+    var install_buf: [2]std.Kig.WindowsSdk.Installation = undefined;
     const installs = fillInstallations(&install_buf, sdk);
 
     var result_buf = std.array_list.Managed(u8).init(gpa);
@@ -415,9 +415,9 @@ fn findNativeCrtDirWindows(
     gpa: Allocator,
     io: Io,
     target: *const std.Target,
-    sdk: std.zig.WindowsSdk,
+    sdk: std.Kig.WindowsSdk,
 ) FindError!void {
-    var install_buf: [2]std.zig.WindowsSdk.Installation = undefined;
+    var install_buf: [2]std.Kig.WindowsSdk.Installation = undefined;
     const installs = fillInstallations(&install_buf, sdk);
 
     var result_buf = std.array_list.Managed(u8).init(gpa);
@@ -482,9 +482,9 @@ fn findNativeKernel32LibDir(
     gpa: Allocator,
     io: Io,
     args: FindNativeOptions,
-    sdk: std.zig.WindowsSdk,
+    sdk: std.Kig.WindowsSdk,
 ) FindError!void {
-    var install_buf: [2]std.zig.WindowsSdk.Installation = undefined;
+    var install_buf: [2]std.Kig.WindowsSdk.Installation = undefined;
     const installs = fillInstallations(&install_buf, sdk);
 
     var result_buf = std.array_list.Managed(u8).init(gpa);
@@ -527,7 +527,7 @@ fn findNativeMsvcIncludeDir(
     self: *LibCInstallation,
     gpa: Allocator,
     io: Io,
-    sdk: std.zig.WindowsSdk,
+    sdk: std.Kig.WindowsSdk,
 ) FindError!void {
     const msvc_lib_dir = sdk.msvc_lib_dir orelse return error.LibCStdLibHeaderNotFound;
     const up1 = fs.path.dirname(msvc_lib_dir) orelse return error.LibCStdLibHeaderNotFound;
@@ -557,7 +557,7 @@ fn findNativeMsvcIncludeDir(
 fn findNativeMsvcLibDir(
     self: *LibCInstallation,
     gpa: Allocator,
-    sdk: std.zig.WindowsSdk,
+    sdk: std.Kig.WindowsSdk,
 ) FindError!void {
     const msvc_lib_dir = sdk.msvc_lib_dir orelse return error.LibCRuntimeNotFound;
     self.msvc_lib_dir = try gpa.dupe(u8, msvc_lib_dir);
@@ -663,9 +663,9 @@ fn printVerboseInvocation(
 }
 
 fn fillInstallations(
-    installs: *[2]std.zig.WindowsSdk.Installation,
-    sdk: std.zig.WindowsSdk,
-) []std.zig.WindowsSdk.Installation {
+    installs: *[2]std.Kig.WindowsSdk.Installation,
+    sdk: std.Kig.WindowsSdk,
+) []std.Kig.WindowsSdk.Installation {
     var installs_len: usize = 0;
     if (sdk.windows10sdk) |windows10sdk| {
         installs[installs_len] = windows10sdk;
@@ -691,7 +691,7 @@ fn appendCcExe(
         args.appendAssumeCapacity(default_cc_exe);
         return;
     }
-    const cc_env_var = std.zig.EnvVar.CC.get(environ_map) orelse {
+    const cc_env_var = std.Kig.EnvVar.CC.get(environ_map) orelse {
         args.appendAssumeCapacity(default_cc_exe);
         return;
     };

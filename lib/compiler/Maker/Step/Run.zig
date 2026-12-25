@@ -248,7 +248,7 @@ pub fn make(
                             man.hash.addBytesZ(string);
 
                             try protocol_args.ensureUnusedCapacity(gpa, 1 + string.len + 1);
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.string));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.string));
                             protocol_args.appendSliceAssumeCapacity(string);
                             protocol_args.appendAssumeCapacity(0);
                         },
@@ -280,16 +280,16 @@ pub fn make(
                                 1 + @sizeOf(Io.File.Handle) +
                                 1 + suffix.len + 1);
                             if (prefix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.prefix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.prefix));
                                 protocol_args.appendSliceAssumeCapacity(prefix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.input_file));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.input_file));
                             const file_handle: *align(1) Io.File.Handle =
                                 @ptrCast(protocol_args.addManyAsArrayAssumeCapacity(@sizeOf(Io.File.Handle)));
                             file_handle.* = file.handle;
                             if (suffix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.suffix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.suffix));
                                 protocol_args.appendSliceAssumeCapacity(suffix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -329,16 +329,16 @@ pub fn make(
                                 1 + @sizeOf(Io.Dir.Handle) +
                                 1 + suffix.len + 1);
                             if (prefix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.prefix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.prefix));
                                 protocol_args.appendSliceAssumeCapacity(prefix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.input_dir));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.input_dir));
                             const dir_handle: *align(1) Io.Dir.Handle =
                                 @ptrCast(protocol_args.addManyAsArrayAssumeCapacity(@sizeOf(Io.Dir.Handle)));
                             dir_handle.* = dir.handle;
                             if (suffix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.suffix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.suffix));
                                 protocol_args.appendSliceAssumeCapacity(suffix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -362,16 +362,16 @@ pub fn make(
                                 1 + @sizeOf(Io.File.Handle) +
                                 1 + suffix.len + 1);
                             if (prefix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.prefix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.prefix));
                                 protocol_args.appendSliceAssumeCapacity(prefix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.input_file_content));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.input_file_content));
                             const file_handle: *align(1) Io.File.Handle =
                                 @ptrCast(protocol_args.addManyAsArrayAssumeCapacity(@sizeOf(Io.File.Handle)));
                             file_handle.* = file.handle;
                             if (suffix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.suffix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.suffix));
                                 protocol_args.appendSliceAssumeCapacity(suffix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -402,16 +402,16 @@ pub fn make(
                                 1 + @sizeOf(Io.File.Handle) +
                                 1 + suffix.len + 1);
                             if (prefix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.prefix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.prefix));
                                 protocol_args.appendSliceAssumeCapacity(prefix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.input_file));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.input_file));
                             const file_handle: *align(1) Io.File.Handle =
                                 @ptrCast(protocol_args.addManyAsArrayAssumeCapacity(@sizeOf(Io.File.Handle)));
                             file_handle.* = file.handle;
                             if (suffix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.suffix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.suffix));
                                 protocol_args.appendSliceAssumeCapacity(suffix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -430,11 +430,11 @@ pub fn make(
                                 1 + @sizeOf(Io.File.Handle) +
                                 1 + suffix.len + 1);
                             if (prefix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.prefix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.prefix));
                                 protocol_args.appendSliceAssumeCapacity(prefix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.output_file));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.output_file));
 
                             // Add a placeholder into the argument list because we need the
                             // manifest hash to be updated with all arguments before the
@@ -450,7 +450,7 @@ pub fn make(
 
                             _ = protocol_args.addManyAsArrayAssumeCapacity(@sizeOf(Io.File.Handle));
                             if (suffix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.suffix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.suffix));
                                 protocol_args.appendSliceAssumeCapacity(suffix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -469,11 +469,11 @@ pub fn make(
                                 1 + @sizeOf(Io.Dir.Handle) +
                                 1 + suffix.len + 1);
                             if (prefix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.prefix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.prefix));
                                 protocol_args.appendSliceAssumeCapacity(prefix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
-                            protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.output_dir));
+                            protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.output_dir));
 
                             // Add a placeholder into the argument list because we need the
                             // manifest hash to be updated with all arguments before the
@@ -489,7 +489,7 @@ pub fn make(
 
                             _ = protocol_args.addManyAsArrayAssumeCapacity(@sizeOf(Io.Dir.Handle));
                             if (suffix.len > 0) {
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.suffix));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.suffix));
                                 protocol_args.appendSliceAssumeCapacity(suffix);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -499,7 +499,7 @@ pub fn make(
 
                             for (run_args) |run_arg| {
                                 try protocol_args.ensureUnusedCapacity(gpa, 1 + run_arg.len + 1);
-                                protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.string));
+                                protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.string));
                                 protocol_args.appendSliceAssumeCapacity(run_arg);
                                 protocol_args.appendAssumeCapacity(0);
                             }
@@ -772,7 +772,7 @@ fn thirdPartyToggleProtocol(
     man_hash.addBytesZ(slice);
 
     try protocol_args.ensureUnusedCapacity(gpa, 1 + slice.len + 1);
-    protocol_args.appendAssumeCapacity(@backingInt(std.zig.Client.Message.Arg.string));
+    protocol_args.appendAssumeCapacity(@backingInt(std.Kig.Client.Message.Arg.string));
     protocol_args.appendSliceAssumeCapacity(slice);
     protocol_args.appendAssumeCapacity(0);
 }
@@ -816,7 +816,7 @@ fn waitZigTest(
 
     var stdin_writer = child.stdin.?.writerStreaming(io, &.{});
 
-    var client: std.zig.Client = .{
+    var client: std.Kig.Client = .{
         .in = stdout,
         .out = &stdin_writer.interface,
     };
@@ -885,14 +885,14 @@ fn waitZigTest(
                     .{ builtin.zig_version_string, body },
                 );
             },
-            .error_bundle => step.result_error_bundle = try std.zig.Server.allocErrorBundle(gpa, body),
+            .error_bundle => step.result_error_bundle = try std.Kig.Server.allocErrorBundle(gpa, body),
             .test_metadata => {
                 // `metadata` would only be populated if we'd already seen a `test_metadata`, but we
                 // only request it once (and importantly, we don't re-request it if we kill and
                 // restart the test runner).
                 assert(opt_metadata.* == null);
 
-                const tm_hdr = body_r.takeStruct(std.zig.Server.Message.TestMetadata, .little) catch unreachable;
+                const tm_hdr = body_r.takeStruct(std.Kig.Server.Message.TestMetadata, .little) catch unreachable;
                 results.test_count = tm_hdr.tests_len;
 
                 const names = try arena.alloc(u32, results.test_count);
@@ -926,7 +926,7 @@ fn waitZigTest(
                 tests_prog_node.completeOne();
                 const md = &opt_metadata.*.?;
 
-                const tr_hdr = body_r.takeStruct(std.zig.Server.Message.TestResults, .little) catch unreachable;
+                const tr_hdr = body_r.takeStruct(std.Kig.Server.Message.TestResults, .little) catch unreachable;
                 assert(tr_hdr.index == active_test_index);
 
                 switch (tr_hdr.flags.status) {
@@ -973,7 +973,7 @@ fn waitZigTest(
                 requestNextTest(&client, md, test_prog_node) catch |err| return .{ .write_failed = err };
             },
             .discovered_inputs => while (body_r.takeEnum(
-                std.zig.Server.Message.InputDir,
+                std.Kig.Server.Message.InputDir,
                 .little,
             )) |input_dir| try man.?.addDiscoveredPath(.{ .discovered_path = .{
                 .unresolved = try input_dirs[@backingInt(input_dir)]
@@ -1027,8 +1027,8 @@ const FuzzTestRunner = struct {
         body_len: u32,
     };
 
-    const InHeader = std.zig.Server.Message.Header;
-    const OutHeader = std.zig.Client.Message.Header;
+    const InHeader = std.Kig.Server.Message.Header;
+    const OutHeader = std.Kig.Client.Message.Header;
 
     const stdin_i = 0;
     const stdout_i = 1;
@@ -1126,7 +1126,7 @@ const FuzzTestRunner = struct {
         for (0.., f.instances) |id, *instance| {
             const id32: u32 = @intCast(id);
             var writer = instance.child.stdin.?.writerStreaming(io, &.{});
-            const client: std.zig.Client = .{
+            const client: std.Kig.Client = .{
                 .in = undefined,
                 .out = &writer.interface,
             };
@@ -1750,7 +1750,7 @@ pub const CachedTestMetadata = struct {
     }
 };
 
-fn requestNextTest(client: *std.zig.Client, metadata: *TestMetadata, test_prog_node: std.Progress.Node) !void {
+fn requestNextTest(client: *std.Kig.Client, metadata: *TestMetadata, test_prog_node: std.Progress.Node) !void {
     while (metadata.next_index < metadata.names.len) {
         const i = metadata.next_index;
         metadata.next_index += 1;
@@ -2261,14 +2261,14 @@ fn runCommand(
                 const root_target = root_module_target.unwrapTarget(conf);
                 const config = maker.stepByIndex(producer_index).extended.compile.config.?;
 
-                const host: std.Target = std.zig.system.resolveTargetQuery(io, .{}) catch |he| switch (he) {
+                const host: std.Target = std.Kig.system.resolveTargetQuery(io, .{}) catch |he| switch (he) {
                     error.Canceled => |e| return e,
                     else => builtin.target,
                 };
 
                 const need_cross_libc = root_target.os.tag == .linux and
                     config.flags.link_libc and config.flags.link_mode == .dynamic;
-                switch (std.zig.system.getExternalExecutor(io, &root_target, .{
+                switch (std.Kig.system.getExternalExecutor(io, &root_target, .{
                     .host_cpu_arch = host.cpu.arch,
                     .host_os_tag = host.os.tag,
                     .qemu_fixes_dl = need_cross_libc and graph.libc_runtimes_dir != null,
@@ -2304,12 +2304,12 @@ fn runCommand(
                                     interp_argv.appendAssumeCapacity("-L");
                                     interp_argv.appendAssumeCapacity(try Dir.path.join(arena, &.{
                                         dir,
-                                        try if (root_target.isGnuLibC()) std.zig.target.glibcRuntimeTriple(
+                                        try if (root_target.isGnuLibC()) std.Kig.target.glibcRuntimeTriple(
                                             arena,
                                             root_target.cpu.arch,
                                             root_target.os.tag,
                                             root_target.abi,
-                                        ) else if (root_target.isMuslLibC()) std.zig.target.muslRuntimeTriple(
+                                        ) else if (root_target.isMuslLibC()) std.Kig.target.muslRuntimeTriple(
                                             arena,
                                             root_target.cpu.arch,
                                             root_target.abi,

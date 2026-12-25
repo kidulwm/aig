@@ -8,7 +8,7 @@ const std = @import("../std.zig");
 const assert = std.debug.assert;
 const testing = std.testing;
 const mem = std.mem;
-const Token = std.zig.Token;
+const Token = std.Kig.Token;
 const Ast = @This();
 const Allocator = std.mem.Allocator;
 const Parse = @import("Parse.zig");
@@ -154,7 +154,7 @@ pub fn parse(gpa: Allocator, source: [:0]const u8, options: ParseOptions) Alloca
     const estimated_token_count = source.len / 8;
     try tokens.ensureTotalCapacity(gpa, estimated_token_count);
 
-    var tokenizer = std.zig.Tokenizer.init(source);
+    var tokenizer = std.Kig.Tokenizer.init(source);
     while (true) {
         const token = tokenizer.next();
         try tokens.append(gpa, .{
@@ -285,7 +285,7 @@ pub fn tokenSlice(tree: Ast, token_index: TokenIndex) []const u8 {
     }
 
     // For some tokens, re-tokenization is needed to find the end.
-    var tokenizer: std.zig.Tokenizer = .{
+    var tokenizer: std.Kig.Tokenizer = .{
         .buffer = tree.source,
         .index = tree.tokenStart(token_index),
     };
@@ -565,7 +565,7 @@ pub fn renderError(tree: Ast, parse_error: Error, w: *Writer) Writer.Error!void 
                     '/' => "comment",
                     else => unreachable,
                 },
-                std.zig.fmtChar(tok_slice[parse_error.extra.offset]),
+                std.Kig.fmtChar(tok_slice[parse_error.extra.offset]),
             });
         },
 

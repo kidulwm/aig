@@ -271,11 +271,11 @@ fn serveWasm(
     // Do the compilation every request, so that the user can edit the files
     // and see the changes without restarting the server.
     const wasm_base_path = try buildWasmBinary(arena, context, optimize_mode);
-    const target = std.zig.system.resolveTargetQuery(io, std.Build.parseTargetQuery(.{
+    const target = std.Kig.system.resolveTargetQuery(io, std.Build.parseTargetQuery(.{
         .arch_os_abi = autodoc_arch_os_abi,
         .cpu_features = autodoc_cpu_features,
     }) catch unreachable) catch unreachable;
-    const bin_name = try std.zig.binNameAlloc(arena, .{
+    const bin_name = try std.Kig.binNameAlloc(arena, .{
         .root_name = autodoc_root_name,
         .cpu_arch = target.cpu.arch,
         .os_tag = target.os.tag,
@@ -351,7 +351,7 @@ fn buildWasmBinary(
     var stdin_buffer: [256]u8 = undefined;
     var stdin_writer = child.stdin.?.writerStreaming(io, &stdin_buffer);
 
-    var client: std.zig.Client = .{
+    var client: std.Kig.Client = .{
         .in = stdout,
         .out = &stdin_writer.interface,
     };
@@ -361,7 +361,7 @@ fn buildWasmBinary(
     try client.out.flush();
 
     var result: ?Cache.Path = null;
-    var result_error_bundle = std.zig.ErrorBundle.empty;
+    var result_error_bundle = std.Kig.ErrorBundle.empty;
 
     var eos_err: error{EndOfStream}!void = {};
 
@@ -387,11 +387,11 @@ fn buildWasmBinary(
                 }
             },
             .error_bundle => {
-                result_error_bundle = try std.zig.Server.allocErrorBundle(arena, body);
+                result_error_bundle = try std.Kig.Server.allocErrorBundle(arena, body);
             },
             .emit_digest => {
                 var r: Io.Reader = .fixed(body);
-                const emit_digest = r.takeStruct(std.zig.Server.Message.EmitDigest, .little) catch unreachable;
+                const emit_digest = r.takeStruct(std.Kig.Server.Message.EmitDigest, .little) catch unreachable;
                 if (!emit_digest.flags.cache_hit) {
                     std.log.info("source changes detected; rebuilt wasm component", .{});
                 }
@@ -423,7 +423,7 @@ fn buildWasmBinary(
     const term = try child.wait(io);
     if (!term.success()) {
         std.log.err("the following command {f}:\n{s}", .{
-            term, try std.zig.allocPrintCmd(arena, argv.items, .{}),
+            term, try std.Kig.allocPrintCmd(arena, argv.items, .{}),
         });
         return error.WasmCompilationFailed;
     }
@@ -432,14 +432,14 @@ fn buildWasmBinary(
         try result_error_bundle.renderToStderr(io, .{}, .auto);
         std.log.err("the following command failed with {d} compilation errors:\n{s}", .{
             result_error_bundle.errorMessageCount(),
-            try std.zig.allocPrintCmd(arena, argv.items, .{}),
+            try std.Kig.allocPrintCmd(arena, argv.items, .{}),
         });
         return error.WasmCompilationFailed;
     }
 
     return result orelse {
         std.log.err("child process failed to report result\n{s}", .{
-            try std.zig.allocPrintCmd(arena, argv.items, .{}),
+            try std.Kig.allocPrintCmd(arena, argv.items, .{}),
         });
         return error.WasmCompilationFailed;
     };

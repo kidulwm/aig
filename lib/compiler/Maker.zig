@@ -19,11 +19,13 @@ const fmt = std.fmt;
 const log = std.log;
 const mem = std.mem;
 const process = std.process;
-const Color = std.zig.Color;
-const Client = std.zig.Client;
-const Server = std.zig.Server;
-const EnvVar = std.zig.EnvVar;
-const default_local_zig_cache_basename = std.zig.default_local_zig_cache_basename;
+const Color = std.Kig.Color;
+const Client = std.Kig.Client;
+const Server = std.Kig.Server;
+const EnvVar = std.Kig.EnvVar;
+const default_local_kig_cache_basename = std.Kig.default_local_kig_cache_basename;
+/// What every project written before the rename still has on disk.
+const legacy_zig_cache_basename = ".zig-cache";
 const stringToEnum = std.meta.stringToEnum;
 
 const Fuzz = @import("Maker/Fuzz.zig");
@@ -254,7 +256,7 @@ pub fn main(init: process.Init.Minimal) !void {
     var override_lib_dir: ?[]const u8 = null;
     var override_bin_dir: ?[]const u8 = null;
     var override_include_dir: ?[]const u8 = null;
-    var override_local_cache_dir: ?[]const u8 = EnvVar.ZIG_LOCAL_CACHE_DIR.get(&graph.environ_map);
+    var override_local_cache_dir: ?[]const u8 = EnvVar.KIG_LOCAL_CACHE_DIR.get(&graph.environ_map) orelse EnvVar.ZIG_LOCAL_CACHE_DIR.get(&graph.environ_map);
     var override_pkg_dir: ?[]const u8 = EnvVar.ZIG_LOCAL_PKG_DIR.get(&graph.environ_map);
     var error_style: ErrorStyle = .verbose;
     var multiline_errors: MultilineErrors = .indent;
@@ -447,7 +449,7 @@ pub fn main(init: process.Init.Minimal) !void {
             } else if (mem.eql(u8, arg, "--build-id")) {
                 graph.build_id = .fast;
             } else if (mem.cutPrefix(u8, arg, "--build-id=")) |style| {
-                graph.build_id = std.zig.BuildId.parse(style) catch |err|
+                graph.build_id = std.Kig.BuildId.parse(style) catch |err|
                     fatal("unable to parse --build-id style {q}: {t}", .{ style, err });
             } else if (mem.eql(u8, arg, "--debounce")) {
                 const next_arg = nextArg(args, &arg_i) orelse
@@ -598,7 +600,7 @@ pub fn main(init: process.Init.Minimal) !void {
 
     process.raiseFileDescriptorLimit();
 
-    const cwd_path = std.zig.getResolvedCwd(io, arena) catch |err|
+    const cwd_path = std.Kig.getResolvedCwd(io, arena) catch |err|
         fatal("resolving current directory path failed: {t}", .{err});
 
     var build_root = try findBuildRoot(arena, io, .{
@@ -608,15 +610,24 @@ pub fn main(init: process.Init.Minimal) !void {
     defer build_root.deinit(io);
 
     graph.build_root_directory = build_root.directory;
-    graph.local_cache_root = if (override_local_cache_dir) |unresolved_path| std.zig.Directories.openUnresolved(
+    graph.local_cache_root = if (override_local_cache_dir) |unresolved_path| std.Kig.Directories.openUnresolved(
         arena,
         io,
         cwd_path,
         unresolved_path,
         .@"local cache",
-    ) else .{
-        .path = try build_root.directory.join(arena, &.{default_local_zig_cache_basename}),
-        .handle = try build_root.directory.handle.createDirPathOpen(io, default_local_zig_cache_basename, .{}),
+    ) else blk: {
+        // A project that predates the rename keeps its warm cache: move .zig-cache aside to
+        // .kig-cache instead of starting from nothing. A rename must never read as a slowdown.
+        if (build_root.directory.handle.access(io, default_local_kig_cache_basename, .{})) |_| {} else |_| {
+            if (build_root.directory.handle.access(io, legacy_zig_cache_basename, .{})) |_| {
+                build_root.directory.handle.rename(legacy_zig_cache_basename, build_root.directory.handle, default_local_kig_cache_basename, io) catch {};
+            } else |_| {}
+        }
+        break :blk .{
+            .path = try build_root.directory.join(arena, &.{default_local_kig_cache_basename}),
+            .handle = try build_root.directory.handle.createDirPathOpen(io, default_local_kig_cache_basename, .{}),
+        };
     };
     graph.cache = .{
         .io = io,
@@ -630,12 +641,12 @@ pub fn main(init: process.Init.Minimal) !void {
     graph.cache.addPrefix(graph.local_cache_root);
     graph.cache.addPrefix(global_cache_directory);
     graph.cache.addPrefix(graph.build_root_directory);
-    comptime assert(0 == @backingInt(std.zig.Server.Message.PathPrefix.cwd));
-    comptime assert(1 == @backingInt(std.zig.Server.Message.PathPrefix.zig_lib));
-    comptime assert(2 == @backingInt(std.zig.Server.Message.PathPrefix.local_cache));
-    comptime assert(3 == @backingInt(std.zig.Server.Message.PathPrefix.global_cache));
-    comptime assert(4 == @backingInt(std.zig.Server.Message.PathPrefix.build_root));
-    comptime assert(@typeInfo(std.zig.Server.Message.PathPrefix).@"enum".field_names.len == 5);
+    comptime assert(0 == @backingInt(std.Kig.Server.Message.PathPrefix.cwd));
+    comptime assert(1 == @backingInt(std.Kig.Server.Message.PathPrefix.zig_lib));
+    comptime assert(2 == @backingInt(std.Kig.Server.Message.PathPrefix.local_cache));
+    comptime assert(3 == @backingInt(std.Kig.Server.Message.PathPrefix.global_cache));
+    comptime assert(4 == @backingInt(std.Kig.Server.Message.PathPrefix.build_root));
+    comptime assert(@typeInfo(std.Kig.Server.Message.PathPrefix).@"enum".field_names.len == 5);
 
     graph.cache.hash.addBytes(builtin.zig_version_string);
 
@@ -740,7 +751,7 @@ pub fn main(init: process.Init.Minimal) !void {
         var configure_source_files: Cache.Manifest.SelfContainedFiles = .empty;
         defer configure_source_files.deinit(gpa);
 
-        var configure_error_bundle: std.zig.ErrorBundle = .empty;
+        var configure_error_bundle: std.Kig.ErrorBundle = .empty;
         defer configure_error_bundle.deinit(gpa);
 
         // If this fails, we can still start the server and wait for user
@@ -1091,7 +1102,7 @@ const ConfigureOptions = struct {
     print_configuration: PrintConfiguration,
     forks: []Fork,
     src_files: *Cache.Manifest.SelfContainedFiles,
-    error_bundle: ?*std.zig.ErrorBundle = null,
+    error_bundle: ?*std.Kig.ErrorBundle = null,
 };
 
 fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
@@ -1398,12 +1409,18 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                     }
 
                     // Each build.zig module needs access to each of its dependencies' build.zig modules by
-                    // name. Also, ensure build.zig.zon files are added to the configuration cache manifest.
+                    // name. Also, ensure the manifest files are added to the configuration cache manifest.
                     for (fetches) |f| {
                         if (!f.have_manifest) continue;
                         if (config_man) |man| {
-                            const manifest_path = try f.package_root.join(arena, Package.Manifest.basename);
-                            _ = try man.addInputPath(manifest_path, .{});
+                            // The manifest wears a zag; upstream packages keep the zon name.
+                            for (Package.Manifest.basenames) |manifest_basename| {
+                                const manifest_path = try f.package_root.join(arena, manifest_basename);
+                                if (manifest_path.access(f.job_queue.io, manifest_path.sub_path, .{})) |_| {
+                                    _ = try man.addInputPath(manifest_path, .{});
+                                    break;
+                                } else |_| {}
+                            }
                         }
                         const mod = f.cli_module orelse continue;
                         const man = &f.manifest;
@@ -1437,7 +1454,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                         }
                     }
                     build_configurer_argv.appendAssumeCapacity(try arena.print("-M{s}={s}/{s}", .{
-                        dep.name, dep.root_path, std.zig.build_zig_basename,
+                        dep.name, dep.root_path, std.Kig.build_zig_basename,
                     }));
                 }
                 try deps_mod.lower(arena, gpa, &build_configurer_argv);
@@ -1467,7 +1484,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                 }
             }
             try graph.handleVerbose(null, null, build_configurer_argv.items);
-            const configure_exe_path: Path = if (std.zig.buildExeSubprocess(gpa, io, .{
+            const configure_exe_path: Path = if (std.Kig.buildExeSubprocess(gpa, io, .{
                 .argv = build_configurer_argv.items,
                 .cache_root = graph.local_cache_root,
                 .root_name = configurer_exe_name,
@@ -1484,7 +1501,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
         }
 
         if (!process.can_spawn) {
-            fatal("cannot spawn command on {t}: {f}", .{ native_os, @as(std.zig.SubprocessCommand, .{
+            fatal("cannot spawn command on {t}: {f}", .{ native_os, @as(std.Kig.SubprocessCommand, .{
                 .argv = configure_argv,
             }) });
         }
@@ -1514,7 +1531,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
         };
         if (!term.success()) {
             // Failure to produce the configuration file.
-            fatal("configure command {f}: {f}", .{ term, @as(std.zig.SubprocessCommand, .{
+            fatal("configure command {f}: {f}", .{ term, @as(std.Kig.SubprocessCommand, .{
                 .argv = configure_argv,
             }) });
         }
@@ -1663,7 +1680,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
 
     const color: Color = Color.settingFromEnvironment(environ_map);
     var opt_path_or_url: ?[]const u8 = null;
-    var override_local_cache_dir: ?[]const u8 = EnvVar.ZIG_LOCAL_CACHE_DIR.get(environ_map);
+    var override_local_cache_dir: ?[]const u8 = EnvVar.KIG_LOCAL_CACHE_DIR.get(environ_map) orelse EnvVar.ZIG_LOCAL_CACHE_DIR.get(environ_map);
     var override_pkg_dir: ?[]const u8 = EnvVar.ZIG_LOCAL_PKG_DIR.get(environ_map);
     var debug_hash: bool = false;
     var save: union(enum) {
@@ -1721,7 +1738,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     var build_root_initialized = false;
     defer if (build_root_initialized) build_root.deinit(io);
 
-    const cwd_path = try std.zig.getResolvedCwd(io, arena);
+    const cwd_path = try std.Kig.getResolvedCwd(io, arena);
 
     const local_storage_ptr = switch (save) {
         .no => null,
@@ -1732,7 +1749,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
             local_storage = .{
                 .cache_root = if (override_local_cache_dir) |p| .initCwd(p) else .{
                     .root_dir = build_root.directory,
-                    .sub_path = ".zig-cache",
+                    .sub_path = default_local_kig_cache_basename,
                 },
                 .pkg_root = if (override_pkg_dir) |p| .initCwd(p) else .{
                     .root_dir = build_root.directory,
@@ -1834,7 +1851,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         ast.deinit(gpa);
     }
 
-    var fixups: std.zig.Ast.Render.Fixups = .{};
+    var fixups: std.Kig.Ast.Render.Fixups = .{};
     defer fixups.deinit(gpa);
 
     var saved_path_or_url = path_or_url;
@@ -1875,12 +1892,12 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         \\            .hash = "{f}",
         \\        }}
     , .{
-        std.zig.fmtString(saved_path_or_url),
-        std.zig.fmtString(package_hash_slice),
+        std.Kig.fmtString(saved_path_or_url),
+        std.Kig.fmtString(package_hash_slice),
     });
 
     const new_node_text = try arena.print(".{f} = {s},\n", .{
-        std.zig.fmtIdPU(name), new_node_init,
+        std.Kig.fmtIdPU(name), new_node_init,
     });
 
     const dependencies_init = try arena.print(".{{\n        {s}    }}", .{
@@ -2024,9 +2041,9 @@ fn cacheCatOne(input_hex_digest: []const u8, contents: []const u8, writer: *Io.W
 }
 
 const usage_cache_cat =
-    \\Usage: zig cache-cat <paths>
+    \\Usage: kig cache-cat <paths>
     \\
-    \\   Prints .zig-cache/h/* manifest files in text form.
+    \\   Prints .kig-cache/h/* manifest files in text form.
     \\
     \\Options:
     \\  -h, --help             Print this help and exit
@@ -2098,7 +2115,7 @@ const usage_libc =
 fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     const arena = graph.arena;
     const io = graph.io;
-    const default_build_zig_basename = std.zig.build_zig_basename;
+    const default_build_kig_basename = std.Kig.build_kig_basename;
 
     var template: enum { example, minimal } = .example;
     {
@@ -2120,7 +2137,7 @@ fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         }
     }
 
-    const cwd_path = try std.zig.getResolvedCwd(io, arena);
+    const cwd_path = try std.Kig.getResolvedCwd(io, arena);
     const cwd_basename = Dir.path.basename(cwd_path);
     const sanitized_root_name = try sanitizeExampleName(arena, cwd_basename);
 
@@ -2134,10 +2151,10 @@ fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
 
             const s = Dir.path.sep_str;
             const template_paths = [_][]const u8{
-                default_build_zig_basename,
+                default_build_kig_basename,
                 Package.Manifest.basename,
-                "src" ++ s ++ "main.zig",
-                "src" ++ s ++ "root.zig",
+                "src" ++ s ++ "main.kig",
+                "src" ++ s ++ "root.kig",
             };
             var ok_count: usize = 0;
 
@@ -2176,7 +2193,7 @@ fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
                 else => fatal("failed to create {q}: {t}", .{ Package.Manifest.basename, err }),
                 error.PathAlreadyExists => fatal("refusing to overwrite {q}", .{Package.Manifest.basename}),
             };
-            Templates.writeSimpleFile(io, Io.Dir.cwd(), default_build_zig_basename,
+            Templates.writeSimpleFile(io, Io.Dir.cwd(), default_build_kig_basename,
                 \\const std = @import("std");
                 \\
                 \\pub fn build(b: *std.Build) void {{
@@ -2184,17 +2201,17 @@ fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
                 \\}}
                 \\
             , .{}) catch |err| switch (err) {
-                else => fatal("failed to create {q}: {t}", .{ default_build_zig_basename, err }),
+                else => fatal("failed to create {q}: {t}", .{ default_build_kig_basename, err }),
                 // `build.zig` already existing is okay: the user has just used `zig init` to set up
                 // their `build.zig.zon` *after* writing their `build.zig`. So this one isn't fatal.
                 error.PathAlreadyExists => {
                     log.info("successfully populated {q}, preserving existing {q}", .{
-                        Package.Manifest.basename, default_build_zig_basename,
+                        Package.Manifest.basename, default_build_kig_basename,
                     });
                     return process.cleanExit(io);
                 },
             };
-            log.info("successfully populated {q} and {q}", .{ Package.Manifest.basename, default_build_zig_basename });
+            log.info("successfully populated {q} and {q}", .{ Package.Manifest.basename, default_build_kig_basename });
             return process.cleanExit(io);
         },
     }
@@ -2204,7 +2221,7 @@ fn cmdLibC(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     const environ_map = &graph.environ_map;
     const io = graph.io;
     const arena = graph.arena;
-    const LibCInstallation = std.zig.LibCInstallation;
+    const LibCInstallation = std.Kig.LibCInstallation;
 
     var input_file: ?[]const u8 = null;
     var target_arch_os_abi: []const u8 = "native";
@@ -2236,10 +2253,10 @@ fn cmdLibC(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         }
     }
 
-    const target_query = std.zig.parseTargetQueryOrReportFatalError(gpa, .{
+    const target_query = std.Kig.parseTargetQueryOrReportFatalError(gpa, .{
         .arch_os_abi = target_arch_os_abi,
     });
-    const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+    const target = std.Kig.resolveTargetQueryOrFatal(io, target_query);
 
     if (print_includes) {
         const libc_installation: ?*LibCInstallation = libc: {
@@ -2256,7 +2273,7 @@ fn cmdLibC(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
 
         const is_native_abi = target_query.isNativeAbi();
 
-        const libc_dirs = std.zig.LibCDirs.detect(
+        const libc_dirs = std.Kig.LibCDirs.detect(
             arena,
             io,
             .{ .root_dir = graph.zig_lib_directory },
@@ -3277,7 +3294,7 @@ pub fn invalidateResult(maker: *Maker, step: *Step) error{MustReconfigure}!bool 
 pub fn printErrorMessages(
     maker: *Maker,
     failing_step_index: Configuration.Step.Index,
-    options: std.zig.ErrorBundle.RenderOptions,
+    options: std.Kig.ErrorBundle.RenderOptions,
     stderr: Io.Terminal,
     error_style: ErrorStyle,
     multiline_errors: MultilineErrors,
@@ -3416,7 +3433,7 @@ fn cleanTmpFiles(maker: *Maker, steps: []const Configuration.Step.Index) void {
     }
 }
 
-fn serveBspHandshake(s: *const std.zig.Server) !void {
+fn serveBspHandshake(s: *const std.Kig.Server) !void {
     const handshake_header: Server.Message.Handshake = .{
         .version = Server.build_system_version,
         .flags = .{
@@ -4041,7 +4058,7 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) !Build
     const build_zig_basename = if (options.build_file) |bf|
         Dir.path.basename(bf)
     else
-        std.zig.build_zig_basename;
+        std.Kig.build_zig_basename;
 
     if (options.build_file) |bf| {
         if (Dir.path.dirname(bf)) |dirname| {
@@ -4061,12 +4078,13 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) !Build
             .close_directory = false,
         };
     }
-    // Search up parent directories until we find a build script. THE KIG NAME
-    // COMES FIRST: a directory holding build.kig is a Kig project. build.zig is
-    // still accepted so the fleet converts one tree at a time.
+    // Search up parent directories until we find a build script. THE KIG AND AIG
+    // NAMES COME FIRST: a directory holding build.kig is a Kig project, one
+    // holding build.aig is an AIG lab project. build.zig is still accepted so
+    // the fleet converts one tree at a time.
     var dirname: ?[]const u8 = null;
     while (true) {
-        for ([_][]const u8{ std.zig.build_kig_basename, build_zig_basename }) |cand| {
+        for (std.Kig.build_script_basenames) |cand| {
             const joined_path = if (dirname) |d|
                 try Dir.path.join(arena, &.{ d, cand })
             else
@@ -4092,18 +4110,18 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) !Build
             }
         }
         dirname = Dir.path.dirname(dirname orelse options.cwd_path) orelse {
-            log.info("write a {s} (or a {s}) with \"kig init\"", .{ std.zig.build_kig_basename, std.zig.build_zig_basename });
+            log.info("write a build.kig (or build.aig, or build.zig) with \"kig init\"", .{});
             log.info("see \"kig --help\" for more options", .{});
-            fatal("no build.kig or build.zig found, in the current directory or any parent directories", .{});
+            fatal("no build.kig, build.aig or build.zig found, in the current directory or any parent directories", .{});
         };
     }
 }
 
 const Fork = struct {
     path: Path,
-    manifest_ast: std.zig.Ast,
+    manifest_ast: std.Kig.Ast,
     manifest: Package.Manifest,
-    error_bundle: std.zig.ErrorBundle.Wip,
+    error_bundle: std.Kig.ErrorBundle.Wip,
     failed: bool,
     arena_allocator: std.heap.ArenaAllocator,
 
@@ -4136,32 +4154,42 @@ const Fork = struct {
         fork.arena_allocator = .init(gpa);
         const arena = fork.arena_allocator.allocator();
 
-        var error_bundle: std.zig.ErrorBundle.Wip = try .init(gpa);
+        var error_bundle: std.Kig.ErrorBundle.Wip = try .init(gpa);
         defer error_bundle.deinit();
 
-        const manifest_path = try fork.path.join(arena, Package.Manifest.basename);
+        // The manifest wears a zag; upstream packages still ship build.zig.zon,
+        // so the legacy name is tried last.
+        for (Package.Manifest.basenames) |manifest_basename| {
+            const manifest_path = try fork.path.join(arena, manifest_basename);
 
-        Package.Manifest.load(
-            io,
-            arena,
-            manifest_path,
-            &fork.manifest_ast,
-            &error_bundle,
-            &fork.manifest,
-            true,
-        ) catch |err| switch (err) {
-            error.Canceled => |e| return e,
-            error.ErrorsBundled => {
-                assert(error_bundle.root_list.items.len > 0);
-                var errors = try error_bundle.toOwnedBundle("");
-                errors.renderToStderr(io, .{}, color) catch {};
-                return error.AlreadyReported;
-            },
-            else => |e| {
-                log.err("failed to load package manifest {f}: {t}", .{ manifest_path, e });
-                return error.AlreadyReported;
-            },
-        };
+            Package.Manifest.load(
+                io,
+                arena,
+                manifest_path,
+                &fork.manifest_ast,
+                &error_bundle,
+                &fork.manifest,
+                true,
+            ) catch |err| switch (err) {
+                error.FileNotFound => continue,
+                error.Canceled => |e| return e,
+                error.ErrorsBundled => {
+                    assert(error_bundle.root_list.items.len > 0);
+                    var errors = try error_bundle.toOwnedBundle("");
+                    errors.renderToStderr(io, .{}, color) catch {};
+                    return error.AlreadyReported;
+                },
+                else => |e| {
+                    log.err("failed to load package manifest {f}: {t}", .{ manifest_path, e });
+                    return error.AlreadyReported;
+                },
+            };
+            return;
+        }
+        var errors = try error_bundle.toOwnedBundle("");
+        errors.renderToStderr(io, .{}, color) catch {};
+        log.err("failed to load package manifest: no {s} in {f}", .{ Package.Manifest.basename, fork.path });
+        return error.AlreadyReported;
     }
 
     fn deinitList(forks: []Fork) void {
@@ -4191,7 +4219,7 @@ fn loadManifest(
     arena: Allocator,
     io: Io,
     options: LoadManifestOptions,
-) !struct { Package.Manifest, std.zig.Ast } {
+) !struct { Package.Manifest, std.Kig.Ast } {
     const rng: std.Random.IoSource = .{ .io = io };
 
     const manifest_bytes = while (true) {
@@ -4225,11 +4253,11 @@ fn loadManifest(
             else => |e| fatal("unable to load {s}: {t}", .{ Package.Manifest.basename, e }),
         };
     };
-    var ast = try std.zig.Ast.parse(gpa, manifest_bytes, .{ .mode = .zon });
+    var ast = try std.Kig.Ast.parse(gpa, manifest_bytes, .{ .mode = .zon });
     errdefer ast.deinit(gpa);
 
     if (ast.errors.len > 0) {
-        try std.zig.printAstErrorsToStderr(gpa, io, ast, Package.Manifest.basename, options.color);
+        try std.Kig.printAstErrorsToStderr(gpa, io, ast, Package.Manifest.basename, options.color);
         process.exit(2);
     }
 
@@ -4237,7 +4265,7 @@ fn loadManifest(
     errdefer manifest.deinit(gpa);
 
     if (manifest.errors.len > 0) {
-        var wip_errors: std.zig.ErrorBundle.Wip = try .init(gpa);
+        var wip_errors: std.Kig.ErrorBundle.Wip = try .init(gpa);
         defer wip_errors.deinit();
 
         const src_path = try wip_errors.addString(Package.Manifest.basename);
@@ -4263,7 +4291,7 @@ fn sanitizeExampleName(arena: Allocator, bytes: []const u8) error{OutOfMemory}![
         '-', '.', ' ' => try result.append(arena, '_'),
         else => continue,
     };
-    if (!std.zig.isValidId(result.items)) return "foo";
+    if (!std.Kig.isValidId(result.items)) return "foo";
     if (result.items.len > Package.Manifest.max_name_len)
         result.shrinkRetainingCapacity(Package.Manifest.max_name_len);
 

@@ -1151,7 +1151,7 @@ fn parseTarget(
         }
     }
 
-    const zig_target = std.zig.system.resolveTargetQuery(d.comp.io, query) catch |e|
+    const zig_target = std.Kig.system.resolveTargetQuery(d.comp.io, query) catch |e|
         return d.fatal("unable to resolve target: {s}", .{errorDescription(e)});
 
     if (query.isNative()) {
@@ -1617,7 +1617,7 @@ fn processSource(
 fn dumpLinkerArgs(w: *std.Io.Writer, items: []const []const u8) !void {
     for (items, 0..) |item, i| {
         if (i > 0) try w.writeByte(' ');
-        try w.print("\"{f}\"", .{std.zig.fmtString(item)});
+        try w.print("\"{f}\"", .{std.Kig.fmtString(item)});
     }
     try w.writeByte('\n');
     try w.flush();

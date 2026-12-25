@@ -21,7 +21,7 @@ const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const BigIntConst = std.math.big.int.Const;
 const BigIntMutable = std.math.big.int.Mutable;
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 
 instructions: std.MultiArrayList(Inst).Slice,
 /// In order to store references to strings in fewer bytes, we copy all
@@ -78,7 +78,7 @@ pub fn extraData(code: Zir, comptime T: type, index: usize) ExtraData(T) {
             Inst.Ref,
             Inst.Index,
             Inst.Declaration.Name,
-            std.zig.SimpleComptimeReason,
+            std.Kig.SimpleComptimeReason,
             NullTerminatedString,
             // Ast.TokenIndex is missing because it is a u32.
             Ast.OptionalTokenIndex,
@@ -2610,7 +2610,7 @@ pub const Inst = struct {
     /// }
     /// 2. body: Index // for each body_len
     /// 3. src_locs: SrcLocs // if body_len != 0
-    /// 4. proto_hash: std.zig.SrcHash // if body_len != 0; hash of function prototype
+    /// 4. proto_hash: std.Kig.SrcHash // if body_len != 0; hash of function prototype
     pub const Func = struct {
         ret_ty: RetTy,
         /// Points to the block that contains the param instructions for this function.
@@ -2657,7 +2657,7 @@ pub const Inst = struct {
     ///    - each bit starting with LSB corresponds to parameter indexes
     /// 7. body: Index // for each body_len
     /// 8. src_locs: Func.SrcLocs // if body_len != 0
-    /// 9. proto_hash: std.zig.SrcHash // if body_len != 0; hash of function prototype
+    /// 9. proto_hash: std.Kig.SrcHash // if body_len != 0; hash of function prototype
     pub const FuncFancy = struct {
         /// Points to the block that contains the param instructions for this function.
         /// If this is a `declaration`, it refers to the declaration's value body.
@@ -2701,7 +2701,7 @@ pub const Inst = struct {
     /// Trailing:
     /// * inst: Index // for each `body_len`
     pub const BlockComptime = struct {
-        reason: std.zig.SimpleComptimeReason,
+        reason: std.Kig.SimpleComptimeReason,
         body_len: u32,
     };
 
@@ -2737,7 +2737,7 @@ pub const Inst = struct {
     ///    - body to be exited via `break_inline` to this `declaration` instruction
     ///    - within this body, the `declaration` instruction refers to the resolved type from the type body
     pub const Declaration = struct {
-        // These fields should be concatenated and reinterpreted as a `std.zig.SrcHash`.
+        // These fields should be concatenated and reinterpreted as a `std.Kig.SrcHash`.
         src_hash_0: u32,
         src_hash_1: u32,
         src_hash_2: u32,
@@ -3508,7 +3508,7 @@ pub const Inst = struct {
     /// 14. backing_int_body_inst: Inst.Index // for each `backing_int_body_len`
     /// 15. body_inst: Inst.Index // type body, then align body, then default body, for each field
     pub const StructDecl = struct {
-        // These fields should be concatenated and reinterpreted as a `std.zig.SrcHash`.
+        // These fields should be concatenated and reinterpreted as a `std.Kig.SrcHash`.
         // This hash contains the source of all fields, and any specified attributes (`extern`, backing type, etc).
         fields_hash_0: u32,
         fields_hash_1: u32,
@@ -3664,7 +3664,7 @@ pub const Inst = struct {
     /// 9. tag_type_body_inst: Inst.Index // for each `tag_type_body_len`
     /// 10. body_inst: Inst.Index // value body for each field
     pub const EnumDecl = struct {
-        // These fields should be concatenated and reinterpreted as a `std.zig.SrcHash`.
+        // These fields should be concatenated and reinterpreted as a `std.Kig.SrcHash`.
         // This hash contains the source of all fields, and the backing type if specified.
         fields_hash_0: u32,
         fields_hash_1: u32,
@@ -3702,7 +3702,7 @@ pub const Inst = struct {
     /// 11. arg_type_body_inst: Inst.Index // for each `arg_type_body_len`
     /// 12. body_inst: Inst.Index // type body, then align body, then value body, for each field
     pub const UnionDecl = struct {
-        // These fields should be concatenated and reinterpreted as a `std.zig.SrcHash`.
+        // These fields should be concatenated and reinterpreted as a `std.Kig.SrcHash`.
         // This hash contains the source of all fields, and any specified attributes (`extern` etc).
         fields_hash_0: u32,
         fields_hash_1: u32,
@@ -4884,7 +4884,7 @@ pub fn getDeclaration(zir: Zir, inst: Zir.Inst.Index) Inst.Declaration.Unwrapped
     };
 }
 
-pub fn getAssociatedSrcHash(zir: Zir, inst: Zir.Inst.Index) ?std.zig.SrcHash {
+pub fn getAssociatedSrcHash(zir: Zir, inst: Zir.Inst.Index) ?std.Kig.SrcHash {
     const tag = zir.instructions.items(.tag);
     const data = zir.instructions.items(.data);
     switch (tag[@backingInt(inst)]) {

@@ -608,7 +608,7 @@ const Escaped = struct {
 
     pub fn format(ctx: Escaped, w: *std.Io.Writer, fmt: []const u8) !usize {
         const i = Diagnostics.templateIndex(w, fmt, "{s}");
-        try std.zig.stringEscape(ctx.str, w);
+        try std.Kig.stringEscape(ctx.str, w);
         return i;
     }
 };

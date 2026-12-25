@@ -468,7 +468,7 @@ fn addPackageOptionFromArg(
             map.putAssumeCapacity(field_name, .{ .scalar = v.query.zigTriple(arena) catch @panic("OOM") });
             map.putAssumeCapacity("cpu", .{ .scalar = v.query.serializeCpuAlloc(arena) catch @panic("OOM") });
         },
-        std.zig.BuildId => return if (maybe_value) |v| {
+        std.Kig.BuildId => return if (maybe_value) |v| {
             map.putAssumeCapacity(field_name, .{
                 .scalar = std.fmt.allocPrint(arena, "{f}", .{v}) catch @panic("OOM"),
             });
@@ -797,7 +797,7 @@ pub fn addRunArtifact(b: *Build, exe: *Step.Compile) *Step.Run {
         if (test_server_mode) {
             run_step.enableTestRunnerMode();
         } else if (exe.test_runner == null) {
-            // If a test runner does not use the `std.zig.Server` protocol, it can instead
+            // If a test runner does not use the `std.Kig.Server` protocol, it can instead
             // communicate failure via its exit code.
             run_step.expectExitCode(0);
         }
@@ -1072,7 +1072,7 @@ pub fn option(b: *Build, comptime T: type, name_raw: []const u8, description_raw
                 return null;
             },
             .scalar => |s| {
-                if (std.zig.BuildId.parse(s)) |build_id| {
+                if (std.Kig.BuildId.parse(s)) |build_id| {
                     return build_id;
                 } else |err| {
                     log.err("failed to parse option -D{s}: {t}", .{ name, err });
@@ -1415,7 +1415,7 @@ pub fn addUserInputFlag(b: *Build, name: []const u8) error{OutOfMemory}!bool {
 
 fn typeToEnum(comptime T: type) Configuration.AvailableOption.Type {
     return switch (T) {
-        std.zig.BuildId => .build_id,
+        std.Kig.BuildId => .build_id,
         LazyPath => .lazy_path,
         else => return switch (@typeInfo(T)) {
             .int => .int,
@@ -1759,7 +1759,7 @@ pub fn runFallible(b: *Build, argv: []const []const u8, options: RunOptions) Run
     const io = graph.io;
     const arena = graph.arena;
 
-    const print_opts: std.zig.AllocPrintCmdOptions = .{
+    const print_opts: std.Kig.AllocPrintCmdOptions = .{
         .cwd = switch (options.cwd) {
             .inherit => null,
             .path => |p| p,
@@ -1770,7 +1770,7 @@ pub fn runFallible(b: *Build, argv: []const []const u8, options: RunOptions) Run
     };
 
     if (graph.verbose) {
-        const text = std.zig.allocPrintCmd(arena, argv, print_opts) catch @panic("OOM");
+        const text = std.Kig.allocPrintCmd(arena, argv, print_opts) catch @panic("OOM");
         std.log.scoped(.verbose).info("{s}", .{text});
     }
 
@@ -1816,13 +1816,13 @@ pub fn run(b: *Build, argv: []const []const u8) []u8 {
     })) {
         .success => |stdout| return stdout,
         .spawn_failed => |err| fatal("the following command failed with {t}:\n{s}", .{
-            err, std.zig.allocPrintCmd(arena, argv, .{}) catch @panic("OOM"),
+            err, std.Kig.allocPrintCmd(arena, argv, .{}) catch @panic("OOM"),
         }),
         .bad_exit_code => |code| fatal("the following command exited with code {d}:\n{s}", .{
-            code, std.zig.allocPrintCmd(arena, argv, .{}) catch @panic("OOM"),
+            code, std.Kig.allocPrintCmd(arena, argv, .{}) catch @panic("OOM"),
         }),
         .crashed => fatal("the following command crashed:\n{s}", .{
-            std.zig.allocPrintCmd(arena, argv, .{}) catch @panic("OOM"),
+            std.Kig.allocPrintCmd(arena, argv, .{}) catch @panic("OOM"),
         }),
     }
 }
@@ -1918,7 +1918,7 @@ inline fn findImportPkgHashOrFatal(b: *Build, comptime asking_build_zig: type, c
         if (@hasDecl(pkg, "build_zig") and pkg.build_zig == asking_build_zig) break .{ pkg_hash, pkg.deps };
     } else .{ "", deps.root_deps };
     if (!mem.eql(u8, b_pkg_hash, b.pkg_hash)) {
-        const build_zig_path = b.root.join(arena, "build.zig") catch @panic("OOM");
+        const build_zig_path = b.root.join(arena, "build.kig") catch @panic("OOM");
         panic("{} is not the struct that corresponds to {f}", .{
             asking_build_zig, build_zig_path,
         });
@@ -1927,7 +1927,7 @@ inline fn findImportPkgHashOrFatal(b: *Build, comptime asking_build_zig: type, c
         if (mem.eql(u8, dep[0], dep_name)) return dep[1];
     };
 
-    const full_path = b.root.join(arena, "build.zig.zon") catch @panic("OOM");
+    const full_path = b.root.join(arena, "build.zig.zag") catch @panic("OOM");
     panic("no dependency named {s} in {f}. All packages used in build.zig must be declared in this file", .{
         dep_name, full_path,
     });
@@ -2090,7 +2090,7 @@ pub fn dependencyFromBuildZig(
         return dependencyResolved(b, dep_name, entry, &map);
     }
 
-    const full_path = b.root.join(arena, "build.zig.zon") catch @panic("OOM");
+    const full_path = b.root.join(arena, "build.zig.zag") catch @panic("OOM");
     panic("{} is not a build.zig struct of a dependency in {f}", .{ build_zig, full_path });
 }
 
@@ -2231,7 +2231,7 @@ pub const LazyPath = union(enum) {
     /// Path to the "lib/" directory from the Zig installation being used to
     /// execute "zig build".
     pub const zig_lib: LazyPath = .{ .relative = .{ .base = .zig_lib } };
-    /// Path to the project's local cache directory (usually called ".zig-cache").
+    /// Path to the project's local cache directory (usually called ".kig-cache").
     pub const cache_root: LazyPath = .{ .relative = .{ .base = .local_cache } };
 
     /// Returns a lazy path referring to the directory containing this path.
@@ -2535,7 +2535,7 @@ pub fn resolveTargetQuery(b: *Build, query: Target.Query) ResolvedTarget {
     const io = b.graph.io;
     return .{
         .query = query,
-        .result = std.zig.system.resolveTargetQuery(io, query) catch
+        .result = std.Kig.system.resolveTargetQuery(io, query) catch
             @panic("unable to resolve target query"),
     };
 }

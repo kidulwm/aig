@@ -3958,7 +3958,7 @@ pub fn prettyPrintTokens(pp: *Preprocessor, w: *std.Io.Writer, macro_dump_mode: 
     }
 }
 
-/// Like `std.zig.fmtEscapes`, but for C strings. Hex escapes are used for any
+/// Like `std.Kig.fmtEscapes`, but for C strings. Hex escapes are used for any
 /// non-ASCII/unprintable bytes to ensure that the string bytes do not change if
 /// the encoding of the file is not UTF-8.
 fn fmtEscapes(bytes: []const u8) FmtEscapes {

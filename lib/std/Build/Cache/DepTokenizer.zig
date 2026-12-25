@@ -440,7 +440,7 @@ pub const Token = union(enum) {
             .incomplete_escape,
             .expected_colon,
             => |info| return w.print("illegal char '{f}' at position {d}: {t}", .{
-                std.zig.fmtChar(info.char), info.index, token,
+                std.Kig.fmtChar(info.char), info.index, token,
             }),
         }
     }

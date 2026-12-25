@@ -175,7 +175,7 @@ pub const fuzz = struct {
     ) void;
     pub extern fn runner_test_run(i: u32) void;
     pub extern fn runner_test_name(i: u32) Slice;
-    // Since the runner owns the `std.zig.Server` instance, it also controls the
+    // Since the runner owns the `std.Kig.Server` instance, it also controls the
     // concurrent Io instance so reads can be canceled. As such, the fuzzer has
     // to call into the runner for any zig server / concurrent operation.
     pub extern fn runner_start_input_poller() void;

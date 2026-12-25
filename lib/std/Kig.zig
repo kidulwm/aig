@@ -54,12 +54,23 @@ pub const c_translation = struct {
     pub const helpers = @import("zig/c_translation/helpers.zig");
 };
 
-pub const default_local_zig_cache_basename = ".zig-cache";
+pub const default_local_kig_cache_basename = ".kig-cache";
 pub const build_zig_basename = "build.zig";
 /// The build script wears the language's name. A directory holding `build.kig`
-/// is a Kig project; `build.zig` is still accepted so the fleet converts one
-/// tree at a time (see `Maker.findBuildRoot`, which prefers this name).
+/// is a Kig project and one holding `build.aig` is an AIG lab project;
+/// `build.zig` is still accepted so the fleet converts one tree at a time (see
+/// `Maker.findBuildRoot`, which prefers these names).
 pub const build_kig_basename = "build.kig";
+
+/// The lab's name for the same file.
+pub const build_aig_basename = "build.aig";
+
+/// Every name the build script may wear, in preference order.
+pub const build_script_basenames = [_][]const u8{
+    build_kig_basename,
+    build_aig_basename,
+    build_zig_basename,
+};
 
 pub const SrcHasher = std.crypto.hash.Blake3;
 pub const SrcHash = [16]u8;
@@ -957,7 +968,11 @@ pub fn parseTargetQueryOrReportFatalError(
 /// Collects all the environment variables that Zig could possibly inspect, so
 /// that we can do reflection on this and print them with `zig env`.
 pub const EnvVar = enum {
+    /// The house spelling. ZIG_GLOBAL_CACHE_DIR and ZIG_LOCAL_CACHE_DIR are still read as
+    /// aliases so a script written before the rename keeps working.
+    KIG_GLOBAL_CACHE_DIR,
     ZIG_GLOBAL_CACHE_DIR,
+    KIG_LOCAL_CACHE_DIR,
     ZIG_LOCAL_CACHE_DIR,
     ZIG_LOCAL_PKG_DIR,
     ZIG_LIB_DIR,
@@ -1631,7 +1646,7 @@ pub const Directories = struct {
                     if (thing == .@"global cache") switch (err) {
                         error.AccessDenied, error.ReadOnlyFileSystem => break :e "\n" ++
                             "If this location is not writable then consider specifying an alternative with " ++
-                            "the ZIG_GLOBAL_CACHE_DIR environment variable or the --global-cache-dir option.",
+                            "the KIG_GLOBAL_CACHE_DIR environment variable or the --global-cache-dir option.",
                         else => {},
                     };
                     break :e "";
@@ -1709,9 +1724,10 @@ fn testZigInstallPrefix(io: Io, base_dir: Dir) ?Cache.Directory {
 }
 
 pub fn resolveGlobalCacheDir(arena: Allocator, environ_map: *const std.process.Environ.Map) ![]const u8 {
-    if (EnvVar.ZIG_GLOBAL_CACHE_DIR.get(environ_map)) |value| return value;
+    if (EnvVar.KIG_GLOBAL_CACHE_DIR.get(environ_map) orelse
+        EnvVar.ZIG_GLOBAL_CACHE_DIR.get(environ_map)) |value| return value;
 
-    const app_name = "zig";
+    const app_name = "kig";
 
     switch (builtin.os.tag) {
         .wasi => @compileError("on WASI the global cache dir must be resolved with preopens"),
@@ -1742,10 +1758,10 @@ pub fn resolveGlobalCacheDir(arena: Allocator, environ_map: *const std.process.E
 pub fn resolveSuitableLocalCacheDir(arena: Allocator, io: Io, cwd: []const u8) Allocator.Error!?[]u8 {
     var cur_dir = cwd;
     while (true) {
-        for ([_][]const u8{ build_kig_basename, build_zig_basename }) |cand| {
+        for (build_script_basenames) |cand| {
             const joined = try Dir.path.join(arena, &.{ cur_dir, cand });
             if (Dir.cwd().access(io, joined, .{})) |_| {
-                return try Dir.path.join(arena, &.{ cur_dir, default_local_zig_cache_basename });
+                return try Dir.path.join(arena, &.{ cur_dir, default_local_kig_cache_basename });
             } else |err| switch (err) {
                 error.FileNotFound => continue,
                 else => return null,

@@ -3,9 +3,9 @@ const assert = std.debug.assert;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 const meta = std.meta;
-const Ast = std.zig.Ast;
-const Token = std.zig.Token;
-const primitives = std.zig.primitives;
+const Ast = std.Kig.Ast;
+const Token = std.Kig.Token;
+const primitives = std.Kig.primitives;
 const Writer = std.Io.Writer;
 
 const Render = @This();
@@ -1671,7 +1671,7 @@ fn renderBuiltinCall(
             const str_lit_token = tree.nodeMainToken(param);
             assert(tree.tokenTag(str_lit_token) == .string_literal);
             const token_bytes = tree.tokenSlice(str_lit_token);
-            const imported_string = std.zig.string_literal.parseAlloc(r.gpa, token_bytes) catch |err| switch (err) {
+            const imported_string = std.Kig.string_literal.parseAlloc(r.gpa, token_bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 error.InvalidLiteral => break :f,
             };
@@ -1680,7 +1680,7 @@ fn renderBuiltinCall(
             defer r.gpa.free(new_string);
 
             try renderToken(r, builtin_token + 1, .none); // (
-            try ais.print("\"{f}\"", .{std.zig.fmtString(new_string)});
+            try ais.print("\"{f}\"", .{std.Kig.fmtString(new_string)});
             return renderToken(r, str_lit_token + 1, space); // )
         }
     }
@@ -2830,7 +2830,7 @@ fn renderIdentifier(r: *Render, token_index: Ast.TokenIndex, space: Space, quote
     }
 
     // Special case for _.
-    if (std.zig.isUnderscore(contents)) switch (quote) {
+    if (std.Kig.isUnderscore(contents)) switch (quote) {
         .eagerly_unquote => return renderQuotedIdentifier(r, token_index, space, true),
         .eagerly_unquote_except_underscore,
         .preserve_when_shadowing,
@@ -2846,7 +2846,7 @@ fn renderIdentifier(r: *Render, token_index: Ast.TokenIndex, space: Space, quote
             'A'...'Z', 'a'...'z', '_' => {},
             '\\' => {
                 var esc_offset = contents_i;
-                const res = std.zig.string_literal.parseEscapeSequence(contents, &esc_offset);
+                const res = std.Kig.string_literal.parseEscapeSequence(contents, &esc_offset);
                 switch (res) {
                     .success => |char| switch (char) {
                         '0'...'9' => if (contents_i == 0) return renderQuotedIdentifier(r, token_index, space, false),
@@ -2871,7 +2871,7 @@ fn renderIdentifier(r: *Render, token_index: Ast.TokenIndex, space: Space, quote
         for (primitives.names.keys()) |key| {
             if (key.len > longest) longest = key.len;
         }
-        for (std.zig.Token.keywords.keys()) |key| {
+        for (std.Kig.Token.keywords.keys()) |key| {
             if (key.len > longest) longest = key.len;
         }
         break :blk longest;
@@ -2882,7 +2882,7 @@ fn renderIdentifier(r: *Render, token_index: Ast.TokenIndex, space: Space, quote
     var buf_i: usize = 0;
     while (contents_i < contents.len and buf_i < longest_keyword_or_primitive_len) {
         if (contents[contents_i] == '\\') {
-            const res = std.zig.string_literal.parseEscapeSequence(contents, &contents_i).success;
+            const res = std.Kig.string_literal.parseEscapeSequence(contents, &contents_i).success;
             buf[buf_i] = @as(u8, @intCast(res));
             buf_i += 1;
         } else {
@@ -2894,7 +2894,7 @@ fn renderIdentifier(r: *Render, token_index: Ast.TokenIndex, space: Space, quote
 
     // We read the whole thing, so it could be a keyword or primitive.
     if (contents_i == contents.len) {
-        if (!std.zig.isValidId(buf[0..buf_i])) {
+        if (!std.Kig.isValidId(buf[0..buf_i])) {
             return renderQuotedIdentifier(r, token_index, space, false);
         }
         if (primitives.isPrimitive(buf[0..buf_i])) switch (quote) {
@@ -2933,13 +2933,13 @@ fn renderIdentifierContents(ais: *AutoIndentingStream, bytes: []const u8) !void 
         switch (byte) {
             '\\' => {
                 const old_pos = pos;
-                const res = std.zig.string_literal.parseEscapeSequence(bytes, &pos);
+                const res = std.Kig.string_literal.parseEscapeSequence(bytes, &pos);
                 const escape_sequence = bytes[old_pos..pos];
                 switch (res) {
                     .success => |codepoint| {
                         if (codepoint <= 0x7f) {
                             const buf = [1]u8{@as(u8, @intCast(codepoint))};
-                            try ais.print("{f}", .{std.zig.fmtString(&buf)});
+                            try ais.print("{f}", .{std.Kig.fmtString(&buf)});
                         } else {
                             try ais.writeAll(escape_sequence);
                         }
@@ -2954,7 +2954,7 @@ fn renderIdentifierContents(ais: *AutoIndentingStream, bytes: []const u8) !void 
             },
             0x00...('\\' - 1), ('\\' + 1)...0x7f => {
                 const buf = [1]u8{byte};
-                try ais.print("{f}", .{std.zig.fmtString(&buf)});
+                try ais.print("{f}", .{std.Kig.fmtString(&buf)});
                 pos += 1;
             },
             0x80...0xff => {
