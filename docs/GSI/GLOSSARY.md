@@ -29,7 +29,7 @@ survives in a filename is a leftover to be cut, not a second thing.
                    focus-or-spawned by ksm. The compositor does not embed app features.
     kushd          the conductor: the daemon that bills the organs (what runs, and when).
     bill           the list the conductor reads — the thing an organ is added to.
-    the drive      `/mnt/ksd`, the KSD system's own disk. Mounts read-only; deploys are explicit.
+    the drive      `$KSD`, the KSD system's own disk. Mounts read-only; deploys are explicit.
     the host       the workstation. Carries no organs (law: scope.md). Host ≠ system.
 
 ## The screen

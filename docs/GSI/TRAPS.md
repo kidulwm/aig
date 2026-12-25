@@ -98,7 +98,7 @@ path length.
 **Cause:** a bare `kig build` is Debug. Everything shipped is `-Doptimize=ReleaseSafe`.
 
 **Verify on the target, not from memory:**
-`sudo readelf -S /mnt/ksd/usr/local/bin/<name> | grep -c '\.debug_'` → 0 for a stripped ReleaseSafe.
+`sudo readelf -S $KSD/usr/local/bin/<name> | grep -c '\.debug_'` → 0 for a stripped ReleaseSafe.
 
 ## 10. `Text file busy`
 
@@ -112,8 +112,8 @@ the session restarts. Never `rm` the running binary.
 **Symptom:** `mkdir: cannot create directory … Read-only file system`, then `HOST GUARD` on the remount.
 
 **Fix:** name the LABEL, or the guard refuses:
-`sudo mount -o remount,rw LABEL=KSD-root /mnt/ksd`, deploy, then
-`sudo mount -o remount,ro LABEL=KSD-root /mnt/ksd`. Archive what you replace before you replace it.
+`sudo mount -o remount,rw LABEL=KSD-root $KSD`, deploy, then
+`sudo mount -o remount,ro LABEL=KSD-root $KSD`. Archive what you replace before you replace it.
 
 ## 12. Measuring nothing and calling it success
 

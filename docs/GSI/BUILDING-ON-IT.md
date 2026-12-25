@@ -1,5 +1,10 @@
 # BUILDING ON IT — adding a program to the actual fleet
 
+> The drive mounts by LABEL, and the mount point is whatever you choose: the examples below
+> use `$KSD`. What the system depends on is `LABEL=KSD-root` and the read-only habit,
+> so set `KSD` to your own mount point and the commands below are yours.
+
+
 Two kinds of program, and the difference decides everything about how you write it:
 
     an APP    has a window, an app id, and a human in front of it. kmedia, kfiles, kclock, ktty.
@@ -39,7 +44,7 @@ the honest sentence is "exists in the tree only".
   A new organ is added to the bill, not to a systemd unit you wrote on the host.
 - **logs**: write to stderr. The conductor routes it to `/var/log/<name>.log`. Do not open your own log
   file; there is one loudness owner and it is the conductor.
-- **the drive**: `/mnt/ksd` is the system, the host is a workstation. Law: `ksm/docs/law/scope.md`
+- **the drive**: `$KSD` is the system, the host is a workstation. Law: `ksm/docs/law/scope.md`
   (host carries no organs) and `law/dom0.md`.
 
 ## Deploy, when it is real
@@ -47,13 +52,17 @@ the honest sentence is "exists in the tree only".
 The drive mounts read-only by design, and the guard refuses an unsanctioned mount. The sequence that
 worked on 2026-12-26:
 
-    sudo mount -o remount,rw LABEL=KSD-root /mnt/ksd        # name the LABEL or the guard refuses
-    sudo cp -a /mnt/ksd/usr/local/bin/<name> /mnt/ksd/var/archive/usr-local-bin-<date>/   # rollback
-    sudo cp <build>/kig-out/bin/<name> /mnt/ksd/usr/local/bin/<name>
+
+    # set this once, to wherever you mounted the drive (LABEL=KSD-root)
+    KSD="${KSD:?set KSD to the KSD-root mount point}"
+
+    sudo mount -o remount,rw LABEL=KSD-root $KSD        # name the LABEL or the guard refuses
+    sudo cp -a $KSD/usr/local/bin/<name> $KSD/var/archive/usr-local-bin-<date>/   # rollback
+    sudo cp <build>/kig-out/bin/<name> $KSD/usr/local/bin/<name>
     sudo chown root:root ... && sudo chmod 0755 ...
     sync
-    sha256sum /mnt/ksd/usr/local/bin/<name> <build>/kig-out/bin/<name>   # must be equal
-    sudo mount -o remount,ro LABEL=KSD-root /mnt/ksd
+    sha256sum $KSD/usr/local/bin/<name> <build>/kig-out/bin/<name>   # must be equal
+    sudo mount -o remount,ro LABEL=KSD-root $KSD
 
 Two traps that cost time:
 

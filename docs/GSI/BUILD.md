@@ -66,7 +66,7 @@ Rules the house follows:
 A Debug binary on the drive looks plausible at 35–39 MB and is wrong. Verify the profile on the target,
 not in your memory:
 
-    sudo readelf -S /mnt/ksd/usr/local/bin/<binary> | grep -c '\.debug_'   # 0 means stripped of debug
+    sudo readelf -S $KSD/usr/local/bin/<binary> | grep -c '\.debug_'   # 0 means stripped of debug
 
 ## Artefacts: `kig-out/bin` today, `gsi-out` by law
 
