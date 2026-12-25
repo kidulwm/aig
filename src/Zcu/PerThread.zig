@@ -2394,6 +2394,7 @@ pub fn discoverImport(
     if (!mem.endsWith(u8, import_string, ".zig") and
         !mem.endsWith(u8, import_string, ".kig") and
         !mem.endsWith(u8, import_string, ".aig") and
+        !mem.endsWith(u8, import_string, ".gsi") and
         !mem.endsWith(u8, import_string, ".zon"))
     {
         return .module;
@@ -2484,6 +2485,7 @@ pub fn doImport(
     if (!std.mem.endsWith(u8, import_string, ".zig") and
         !std.mem.endsWith(u8, import_string, ".kig") and
         !std.mem.endsWith(u8, import_string, ".aig") and
+        !std.mem.endsWith(u8, import_string, ".gsi") and
         !std.mem.endsWith(u8, import_string, ".zon"))
     {
         return error.ModuleNotFound;

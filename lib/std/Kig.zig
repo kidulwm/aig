@@ -56,17 +56,20 @@ pub const c_translation = struct {
 
 pub const default_local_kig_cache_basename = ".kig-cache";
 pub const build_zig_basename = "build.zig";
-/// The build script wears the language's name. A directory holding `build.kig`
-/// is a Kig project and one holding `build.aig` is an AIG lab project;
-/// `build.zig` is still accepted so the fleet converts one tree at a time (see
-/// `Maker.findBuildRoot`, which prefers these names).
+/// The build script wears the language's name. A directory holding `build.gsi` is a GSI
+/// project; `build.kig` (Kig) and `build.aig` (AIG) are still accepted so a tree swept under
+/// an older name keeps building, and `build.zig` stays accepted for the seed and for
+/// upstream trees (see `Maker.findBuildRoot`, which prefers these names).
+pub const build_gsi_basename = "build.gsi";
+
 pub const build_kig_basename = "build.kig";
 
-/// The lab's name for the same file.
+/// The lab's old name for the same file.
 pub const build_aig_basename = "build.aig";
 
 /// Every name the build script may wear, in preference order.
 pub const build_script_basenames = [_][]const u8{
+    build_gsi_basename,
     build_kig_basename,
     build_aig_basename,
     build_zig_basename,

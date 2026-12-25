@@ -1062,8 +1062,8 @@ pub const File = struct {
     pub fn modeFromPath(path: []const u8) ?Ast.Mode {
         if (std.mem.endsWith(u8, path, ".zon")) {
             return .zon;
-        } else if (std.mem.endsWith(u8, path, ".zig") or std.mem.endsWith(u8, path, ".kig") or std.mem.endsWith(u8, path, ".aig")) {
-            // AIg: our own sources carry the fork's extension; the language is Zig's.
+        } else if (std.mem.endsWith(u8, path, ".zig") or std.mem.endsWith(u8, path, ".kig") or std.mem.endsWith(u8, path, ".aig") or std.mem.endsWith(u8, path, ".gsi")) {
+            // GSI: our own sources carry the house's extension; the language is Zig's.
             return .zig;
         } else {
             return null;

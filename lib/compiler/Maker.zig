@@ -4078,10 +4078,10 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) !Build
             .close_directory = false,
         };
     }
-    // Search up parent directories until we find a build script. THE KIG AND AIG
-    // NAMES COME FIRST: a directory holding build.kig is a Kig project, one
-    // holding build.aig is an AIG lab project. build.zig is still accepted so
-    // the fleet converts one tree at a time.
+    // Search up parent directories until we find a build script. THE GSI NAME COMES FIRST:
+    // a directory holding build.gsi is a GSI project. build.kig and build.aig are still
+    // accepted so the fleet converts one tree at a time, and build.zig last, because the
+    // seed and upstream trees wear it.
     var dirname: ?[]const u8 = null;
     while (true) {
         for (std.Kig.build_script_basenames) |cand| {
@@ -4110,9 +4110,9 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) !Build
             }
         }
         dirname = Dir.path.dirname(dirname orelse options.cwd_path) orelse {
-            log.info("write a build.kig (or build.aig, or build.zig) with \"kig init\"", .{});
-            log.info("see \"kig --help\" for more options", .{});
-            fatal("no build.kig, build.aig or build.zig found, in the current directory or any parent directories", .{});
+            log.info("write a build.gsi (or build.kig, or build.aig, or build.zig) with \"gsi init\"", .{});
+            log.info("see \"gsi --help\" for more options", .{});
+            fatal("no build.gsi, build.kig, build.aig or build.zig found, in the current directory or any parent directories", .{});
         };
     }
 }
