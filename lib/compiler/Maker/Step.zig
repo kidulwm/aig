@@ -509,7 +509,7 @@ pub fn evalZigProcess(
                 break :update;
             },
             error.OutOfMemory, error.Canceled, error.MakeFailed => |e| return e,
-            else => |e| return s.fail(maker, "zig child process monitoring failed: {t}", .{e}),
+            else => |e| return s.fail(maker, "kig child process monitoring failed: {t}", .{e}),
         };
 
         if (s.result_error_bundle.errorMessageCount() > 0)
@@ -544,7 +544,7 @@ pub fn evalZigProcess(
         .stderr = .pipe,
         .request_resource_usage_statistics = true,
         .progress_node = prog_node,
-    }) catch |err| return s.fail(maker, "failed to spawn zig compiler {s}: {t}", .{ argv[0], err });
+    }) catch |err| return s.fail(maker, "failed to spawn kig compiler {s}: {t}", .{ argv[0], err });
 
     zp.multi_reader.init(gpa, io, zp.multi_reader_buffer.toStreams(), &.{
         zp.child.stdout.?, zp.child.stderr.?,
@@ -556,7 +556,7 @@ pub fn evalZigProcess(
         defer if (watch) zp.saveState(prog_node);
         break :result zigProcessUpdate(step_index, maker, zp, watch) catch |err| switch (err) {
             error.OutOfMemory, error.Canceled, error.MakeFailed => |e| return e,
-            else => |e| return s.fail(maker, "zig child process monitoring failed: {t}", .{e}),
+            else => |e| return s.fail(maker, "kig child process monitoring failed: {t}", .{e}),
         };
     };
 
@@ -631,7 +631,7 @@ fn zigProcessUpdate(step_index: Configuration.Step.Index, maker: *Maker, zp: *Zi
                 if (!std.mem.eql(u8, builtin.zig_version_string, body)) {
                     return s.fail(
                         maker,
-                        "zig version mismatch build runner vs compiler: {q} vs {q}",
+                        "kig version mismatch build runner vs compiler: {q} vs {q}",
                         .{ builtin.zig_version_string, body },
                     );
                 }

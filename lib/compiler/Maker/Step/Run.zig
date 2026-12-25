@@ -881,7 +881,7 @@ fn waitZigTest(
             .zig_version => {
                 if (!std.mem.eql(u8, builtin.zig_version_string, body)) return step.fail(
                     maker,
-                    "zig version mismatch build runner vs compiler: '{s}' vs '{s}'",
+                    "kig version mismatch build runner vs compiler: '{s}' vs '{s}'",
                     .{ builtin.zig_version_string, body },
                 );
             },
@@ -1222,7 +1222,7 @@ const FuzzTestRunner = struct {
             .zig_version => {
                 if (!std.mem.eql(u8, builtin.zig_version_string, body)) return step.fail(
                     maker,
-                    "zig version mismatch build runner vs compiler: '{s}' vs '{s}'",
+                    "kig version mismatch build runner vs compiler: '{s}' vs '{s}'",
                     .{ builtin.zig_version_string, body },
                 );
             },

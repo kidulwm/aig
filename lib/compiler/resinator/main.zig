@@ -41,7 +41,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
 
     if (args.len < 2) {
         const stderr = try io.lockStderr(&.{}, null);
-        try renderErrorMessage(stderr.terminal(), .err, "expected zig lib dir as first argument", .{});
+        try renderErrorMessage(stderr.terminal(), .err, "expected kig lib dir as first argument", .{});
         std.process.exit(1);
     }
     const zig_lib_dir = std.mem.cutPrefix(u8, args[1], "--zig-lib=") orelse @panic("bad --zig-lib= arg");
@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     defer options.deinit();
 
     if (options.print_help_and_exit) {
-        try cli.writeUsage(stdout, "zig rc");
+        try cli.writeUsage(stdout, "kig rc");
         try stdout.flush();
         return;
     }

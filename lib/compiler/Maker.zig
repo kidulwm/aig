@@ -866,7 +866,7 @@ pub fn main(init: process.Init.Minimal) !void {
                 // File watching cannot be canceled without blocking
                 // https://codeberg.org/ziglang/zig/issues/31693
                 var is_fs_watching = false;
-                defer if (is_fs_watching) @panic("(zig build system) TODO file watching cannot be canceled without blocking");
+                defer if (is_fs_watching) @panic("(kig build system) TODO file watching cannot be canceled without blocking");
 
                 try select.concurrent(.message, Server.receiveMessage, .{s});
 
@@ -881,7 +881,7 @@ pub fn main(init: process.Init.Minimal) !void {
                                 return cleanExit(io, &scanned_config);
                             },
                             .bsp_build_steps => {
-                                if (is_fs_watching) @panic("(zig build system) TODO file watching cannot be canceled without blocking");
+                                if (is_fs_watching) @panic("(kig build system) TODO file watching cannot be canceled without blocking");
 
                                 // Cancel existing file watching
                                 select.cancelDiscard();
@@ -1067,9 +1067,9 @@ pub fn main(init: process.Init.Minimal) !void {
                 try s.serveErrorBundle(.bsp_configuration_failed, configure_error_bundle);
             }
             if (watch_flag and can_fs_watch) {
-                fatal("(zig build system) TODO set up fs watching even when build.zig compilation fails", .{});
+                fatal("(kig build system) TODO set up fs watching even when build.zig compilation fails", .{});
             } else {
-                fatal("(zig build system) TODO stay running and wait for user to request rebuild even when build.zig compilation fails", .{});
+                fatal("(kig build system) TODO stay running and wait for user to request rebuild even when build.zig compilation fails", .{});
             }
         }
     }
@@ -1232,8 +1232,8 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                 if (target_arch_os_abi) |triple|
                     config_man_allocation.hash.addBytes(triple);
 
-                // Prevents a `zig build` from getting a false positive cache hit following
-                // a `zig build --cache-poison=ignored`.
+                // Prevents a `kig build` from getting a false positive cache hit following
+                // a `kig build --cache-poison=ignored`.
                 config_man_allocation.hash.add(options.cache_poison == .ignored);
 
                 break :m &config_man_allocation;
@@ -2052,8 +2052,8 @@ const usage_cache_cat =
 ;
 
 const usage_fetch =
-    \\Usage: zig fetch [options] <url>
-    \\Usage: zig fetch [options] <path>
+    \\Usage: kig fetch [options] <url>
+    \\Usage: kig fetch [options] <path>
     \\
     \\    Copy a package into the global cache and print its hash.
     \\    <url> must point to one of the following:
@@ -2064,8 +2064,8 @@ const usage_fetch =
     \\
     \\Examples:
     \\
-    \\  zig fetch --save git+https://example.com/andrewrk/fun-example-tool.git
-    \\  zig fetch --save https://example.com/andrewrk/fun-example-tool/archive/refs/heads/master.tar.gz
+    \\  kig fetch --save git+https://example.com/andrewrk/fun-example-tool.git
+    \\  kig fetch --save https://example.com/andrewrk/fun-example-tool/archive/refs/heads/master.tar.gz
     \\
     \\Options:
     \\  -h, --help                    Print this help and exit
@@ -2081,9 +2081,9 @@ const usage_fetch =
 ;
 
 const usage_init =
-    \\Usage: zig init
+    \\Usage: kig init
     \\
-    \\   Initializes a `zig build` project in the current working
+    \\   Initializes a `kig build` project in the current working
     \\   directory.
     \\
     \\Options:
@@ -2094,14 +2094,14 @@ const usage_init =
 ;
 
 const usage_libc =
-    \\Usage: zig libc
+    \\Usage: kig libc
     \\
     \\    Detect the native libc installation and print the resulting
     \\    paths to stdout. You can save this into a file and then edit
     \\    the paths to create a cross compilation libc kit. Then you
     \\    can pass `--libc [file]` for Zig to use it.
     \\
-    \\Usage: zig libc [paths_file]
+    \\Usage: kig libc [paths_file]
     \\
     \\    Parse a libc installation text file and validate it.
     \\
@@ -2171,7 +2171,7 @@ fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
             }
 
             if (ok_count == template_paths.len) {
-                log.info("see `zig build --help` for a menu of options", .{});
+                log.info("see `kig build --help` for a menu of options", .{});
             }
             return process.cleanExit(io);
         },
@@ -2202,7 +2202,7 @@ fn cmdInit(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
                 \\
             , .{}) catch |err| switch (err) {
                 else => fatal("failed to create {q}: {t}", .{ default_build_kig_basename, err }),
-                // `build.zig` already existing is okay: the user has just used `zig init` to set up
+                // `build.zig` already existing is okay: the user has just used `kig init` to set up
                 // their `build.zig.zon` *after* writing their `build.zig`. So this one isn't fatal.
                 error.PathAlreadyExists => {
                     log.info("successfully populated {q}, preserving existing {q}", .{
@@ -2380,7 +2380,7 @@ fn resolveTopLevelSteps(maker: *Maker, step_names: []const []const u8) ![]const 
     for (0..step_names.len) |i| {
         const step_name = step_names[step_names.len - i - 1];
         const s = maker.scanned_config.top_level_steps.get(step_name) orelse {
-            log.info("to list available steps: zig build -l", .{});
+            log.info("to list available steps: kig build -l", .{});
             fatal("no such step: {s}", .{step_name});
         };
         result.putAssumeCapacity(s, {});
@@ -3412,7 +3412,7 @@ fn argsRest(args: []const []const u8, idx: usize) ?[]const []const u8 {
 }
 
 fn fatalWithHint(comptime f: []const u8, args: anytype) noreturn {
-    log.info("to access the help menu: zig build -h", .{});
+    log.info("to access the help menu: kig build -h", .{});
     fatal(f, args);
 }
 

@@ -178,15 +178,15 @@ fn cmdObjCopy(arena: Allocator, io: Io, args: []const []const u8) !void {
     switch (out_fmt) {
         .hex, .raw => {
             if (strip_debug or strip_all or only_keep_debug)
-                fatal("zig objcopy: ELF to RAW or HEX copying does not support --strip", .{});
+                fatal("kig objcopy: ELF to RAW or HEX copying does not support --strip", .{});
             if (opt_extract != null)
-                fatal("zig objcopy: ELF to RAW or HEX copying does not support --extract-to", .{});
+                fatal("kig objcopy: ELF to RAW or HEX copying does not support --extract-to", .{});
             if (add_section != null)
-                fatal("zig objcopy: ELF to RAW or HEX copying does not support --add-section", .{});
+                fatal("kig objcopy: ELF to RAW or HEX copying does not support --add-section", .{});
             if (set_section_alignment != null)
-                fatal("zig objcopy: ELF to RAW or HEX copying does not support --set_section_alignment", .{});
+                fatal("kig objcopy: ELF to RAW or HEX copying does not support --set_section_alignment", .{});
             if (set_section_flags != null)
-                fatal("zig objcopy: ELF to RAW or HEX copying does not support --set_section_flags", .{});
+                fatal("kig objcopy: ELF to RAW or HEX copying does not support --set_section_flags", .{});
 
             try emitElf(arena, &in, &out, elf_hdr, .{
                 .ofmt = out_fmt,
@@ -196,13 +196,13 @@ fn cmdObjCopy(arena: Allocator, io: Io, args: []const []const u8) !void {
         },
         .elf => {
             if (elf_hdr.endian != builtin.target.cpu.arch.endian())
-                fatal("zig objcopy: ELF to ELF copying only supports native endian", .{});
+                fatal("kig objcopy: ELF to ELF copying only supports native endian", .{});
             if (elf_hdr.phoff == 0) // no program header
-                fatal("zig objcopy: ELF to ELF copying only supports programs", .{});
+                fatal("kig objcopy: ELF to ELF copying only supports programs", .{});
             if (only_section) |_|
-                fatal("zig objcopy: ELF to ELF copying does not support --only-section", .{});
+                fatal("kig objcopy: ELF to ELF copying does not support --only-section", .{});
             if (pad_to) |_|
-                fatal("zig objcopy: ELF to ELF copying does not support --pad-to", .{});
+                fatal("kig objcopy: ELF to ELF copying does not support --pad-to", .{});
 
             fatal("unimplemented", .{});
         },
@@ -228,7 +228,7 @@ fn cmdObjCopy(arena: Allocator, io: Io, args: []const []const u8) !void {
                     return std.process.cleanExit(io);
                 },
                 .update => {
-                    if (seen_update) fatal("zig objcopy only supports 1 update for now", .{});
+                    if (seen_update) fatal("kig objcopy only supports 1 update for now", .{});
                     seen_update = true;
 
                     // The build system already knows what the output is at this point, we
@@ -244,7 +244,7 @@ fn cmdObjCopy(arena: Allocator, io: Io, args: []const []const u8) !void {
 }
 
 const usage =
-    \\Usage: zig objcopy [options] input output
+    \\Usage: kig objcopy [options] input output
     \\
     \\Options:
     \\  -h, --help                              Print this help and exit
@@ -300,12 +300,12 @@ fn emitElf(
     defer binary_elf_output.deinit();
 
     if (options.ofmt == .elf) {
-        fatal("zig objcopy: ELF to ELF copying is not implemented yet", .{});
+        fatal("kig objcopy: ELF to ELF copying is not implemented yet", .{});
     }
 
     if (options.only_section) |target_name| {
         switch (options.ofmt) {
-            .hex => fatal("zig objcopy: hex format with sections is not implemented yet", .{}),
+            .hex => fatal("kig objcopy: hex format with sections is not implemented yet", .{}),
             .raw => {
                 for (binary_elf_output.sections.items) |section| {
                     if (section.name) |curr_name| {

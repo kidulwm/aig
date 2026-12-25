@@ -113,7 +113,7 @@ pub const LazyStatus = enum {
 
 pub const LocalStorage = struct {
     cache_root: Path,
-    /// Path to "zig-pkg" inside the package in which the user ran `zig build`.
+    /// Path to "zig-pkg" inside the package in which the user ran `kig build`.
     pkg_root: Path,
 };
 

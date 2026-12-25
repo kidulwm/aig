@@ -857,7 +857,7 @@ fn lowerZigArgs(
 
     // Windows has an argument length limit of 32,766 characters, macOS 262,144 and Linux
     // 2,097,152. If our args exceed 30 KiB, we instead write them to a "response file" and
-    // pass that to zig, e.g. via 'zig build-lib @args.rsp'
+    // pass that to zig, e.g. via 'kig build-lib @args.rsp'
     // See @file syntax here: https://gcc.gnu.org/onlinedocs/gcc/Overall-Options.html
     var args_length: usize = 0;
     for (zig_args.items) |arg| {
@@ -890,7 +890,7 @@ fn lowerZigArgs(
         }
 
         // Write the args to zig-cache/args/<SHA256 hash of args> to avoid conflicts with
-        // other zig build commands running in parallel.
+        // other kig build commands running in parallel.
         const partially_quoted = try mem.join(arena, "\" \"", escaped_args.items);
         const args = try mem.concat(arena, u8, &[_][]const u8{ "\"", partially_quoted, "\"" });
 

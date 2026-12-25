@@ -400,7 +400,7 @@ const Parse = struct {
 
         const ident_name = ast.tokenSlice(main_token);
         if (mem.startsWith(u8, ident_name, "@"))
-            return fail(p, main_token, "name must be a valid bare zig identifier", .{});
+            return fail(p, main_token, "name must be a valid bare kig identifier", .{});
 
         if (ident_name.len > max_name_len)
             return fail(p, main_token, "name '{f}' exceeds max length of {d}", .{
