@@ -1,5 +1,5 @@
 const std = @import("std");
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const assert = std.debug.assert;
 const ArrayList = std.ArrayList;
 const Writer = std.Io.Writer;
@@ -218,7 +218,7 @@ pub fn fileSourceHtml(
                     break :i;
                 }
 
-                if (std.zig.primitives.isPrimitive(slice)) {
+                if (std.Kig.primitives.isPrimitive(slice)) {
                     try out.appendSlice(gpa, "<span class=\"tok-type\">");
                     try appendEscaped(out, slice);
                     try out.appendSlice(gpa, "</span>");

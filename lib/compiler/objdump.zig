@@ -1748,7 +1748,7 @@ fn filterMatches(filters: []const []const u8, val: []const u8) bool {
 }
 
 const usage =
-    \\Usage: zig objdump [options] file
+    \\Usage: kig objdump [options] file
     \\
     \\Options:
     \\  -h, --help                         Print this help and exit

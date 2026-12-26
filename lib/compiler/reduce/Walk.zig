@@ -1,8 +1,8 @@
 const std = @import("std");
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const Walk = @This();
 const assert = std.debug.assert;
-const BuiltinFn = std.zig.BuiltinFn;
+const BuiltinFn = std.Kig.BuiltinFn;
 
 ast: *const Ast,
 transformations: *std.array_list.Managed(Transformation),
@@ -718,7 +718,7 @@ fn walkBuiltinCall(
             const str_lit_token = ast.nodeMainToken(operand_node);
             const token_bytes = ast.tokenSlice(str_lit_token);
             if (std.mem.endsWith(u8, token_bytes, ".zig\"")) {
-                const imported_string = std.zig.string_literal.parseAlloc(w.arena, token_bytes) catch
+                const imported_string = std.Kig.string_literal.parseAlloc(w.arena, token_bytes) catch
                     unreachable;
                 try w.transformations.append(.{ .inline_imported_file = .{
                     .builtin_call_node = call_node,

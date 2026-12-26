@@ -651,7 +651,7 @@ fn buildClientWasm(ws: *WebServer, arena: Allocator, optimize: std.builtin.Optim
     const compile_prog_node = ws.root_prog_node.start("Compile WebAssembly Component", 0);
     defer compile_prog_node.end();
 
-    const result = try std.zig.buildExeSubprocess(gpa, io, .{
+    const result = try std.Kig.buildExeSubprocess(gpa, io, .{
         .argv = argv.items,
         .cache_root = graph.global_cache_root,
         .root_name = root_name,

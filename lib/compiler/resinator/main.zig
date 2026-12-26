@@ -41,7 +41,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
 
     if (args.len < 2) {
         const stderr = try io.lockStderr(&.{}, null);
-        try renderErrorMessage(stderr.terminal(), .err, "expected zig lib dir as first argument", .{});
+        try renderErrorMessage(stderr.terminal(), .err, "expected kig lib dir as first argument", .{});
         std.process.exit(1);
     }
     const zig_lib_dir = std.mem.cutPrefix(u8, args[1], "--zig-lib=") orelse @panic("bad --zig-lib= arg");
@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     defer options.deinit();
 
     if (options.print_help_and_exit) {
-        try cli.writeUsage(stdout, "zig rc");
+        try cli.writeUsage(stdout, "kig rc");
         try stdout.flush();
         return;
     }
@@ -638,9 +638,9 @@ fn getIncludePaths(
                     .cpu_arch = includes_arch,
                     .abi = .msvc,
                 };
-                const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+                const target = std.Kig.resolveTargetQueryOrFatal(io, target_query);
                 const is_native_abi = target_query.isNativeAbi();
-                const detected_libc = std.zig.LibCDirs.detect(arena, io, .{ .root_dir = .cwd(), .sub_path = zig_lib_dir }, &target, is_native_abi, true, null, environ_map) catch {
+                const detected_libc = std.Kig.LibCDirs.detect(arena, io, .{ .root_dir = .cwd(), .sub_path = zig_lib_dir }, &target, is_native_abi, true, null, environ_map) catch {
                     if (includes == .any) {
                         // fall back to mingw
                         includes = .gnu;
@@ -664,9 +664,9 @@ fn getIncludePaths(
                     .cpu_arch = includes_arch,
                     .abi = .gnu,
                 };
-                const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+                const target = std.Kig.resolveTargetQueryOrFatal(io, target_query);
                 const is_native_abi = target_query.isNativeAbi();
-                const detected_libc = std.zig.LibCDirs.detect(
+                const detected_libc = std.Kig.LibCDirs.detect(
                     arena,
                     io,
                     .{ .root_dir = .cwd(), .sub_path = zig_lib_dir },
@@ -685,11 +685,11 @@ fn getIncludePaths(
     }
 }
 
-const ErrorBundle = std.zig.ErrorBundle;
+const ErrorBundle = std.Kig.ErrorBundle;
 const SourceMappings = @import("source_mapping.zig").SourceMappings;
 
 const ErrorHandler = union(enum) {
-    server: std.zig.Server,
+    server: std.Kig.Server,
     stderr,
 
     pub fn emitCliDiagnostics(

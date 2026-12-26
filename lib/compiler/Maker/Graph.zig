@@ -46,7 +46,7 @@ libc_file: ?[]const u8 = null,
 /// that it's a bad option that should be avoided.
 sysroot: ?[]const u8 = null,
 search_prefixes: std.ArrayList([]const u8) = .empty,
-build_id: ?std.zig.BuildId = null,
+build_id: ?std.Kig.BuildId = null,
 error_limit: ?u32 = null,
 /// Steps should use `io` to limit the number of jobs, however in the case of
 /// a single step spawning a fixed number of processes this can be used.
@@ -74,7 +74,7 @@ pub fn handleVerbose(
 ) error{OutOfMemory}!void {
     if (!graph.verbose) return;
     const arena = graph.arena;
-    const text = try std.zig.allocPrintCmd(arena, argv, .{
+    const text = try std.Kig.allocPrintCmd(arena, argv, .{
         .cwd = cwd,
         .parent_env = &graph.environ_map,
         .child_env = opt_env,

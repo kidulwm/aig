@@ -656,7 +656,7 @@ fn writeValue(ir: Ir, val: Interner.Ref, term: std.Io.Terminal) !void {
         .float => |repr| switch (repr) {
             inline else => |x| return w.print("{d}", .{@as(f64, @floatCast(x))}),
         },
-        .bytes => |b| return std.zig.stringEscape(b, w),
+        .bytes => |b| return std.Kig.stringEscape(b, w),
         else => unreachable, // not a value
     }
 }

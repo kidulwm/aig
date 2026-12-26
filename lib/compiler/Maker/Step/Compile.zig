@@ -21,7 +21,7 @@ zig_process: ?*Step.ZigProcess = null,
 /// Populated by InstallArtifact.
 installed_path: ?Path = null,
 /// Populated by `make`, used by `Run`.
-config: ?std.zig.Server.Message.Config = null,
+config: ?std.Kig.Server.Message.Config = null,
 
 pub fn make(
     compile: *Compile,
@@ -102,7 +102,7 @@ fn updateGeneratedFile(
     o_hex_digest: *const std.Build.Cache.HexDigest,
     target: *const Configuration.TargetQuery,
     opt_gf: ?Configuration.GeneratedFileIndex,
-    ea: std.zig.EmitArtifact,
+    ea: std.Kig.EmitArtifact,
 ) Allocator.Error!void {
     const gf = opt_gf orelse return;
     const conf = &maker.scanned_config.configuration;
@@ -857,7 +857,7 @@ fn lowerZigArgs(
 
     // Windows has an argument length limit of 32,766 characters, macOS 262,144 and Linux
     // 2,097,152. If our args exceed 30 KiB, we instead write them to a "response file" and
-    // pass that to zig, e.g. via 'zig build-lib @args.rsp'
+    // pass that to zig, e.g. via 'kig build-lib @args.rsp'
     // See @file syntax here: https://gcc.gnu.org/onlinedocs/gcc/Overall-Options.html
     var args_length: usize = 0;
     for (zig_args.items) |arg| {
@@ -890,7 +890,7 @@ fn lowerZigArgs(
         }
 
         // Write the args to zig-cache/args/<SHA256 hash of args> to avoid conflicts with
-        // other zig build commands running in parallel.
+        // other kig build commands running in parallel.
         const partially_quoted = try mem.join(arena, "\" \"", escaped_args.items);
         const args = try mem.concat(arena, u8, &[_][]const u8{ "\"", partially_quoted, "\"" });
 
@@ -954,7 +954,7 @@ pub fn rebuildInFuzzMode(
     step.clearResultStderr(gpa);
     step.clearErrorBundle(gpa);
     step.result_error_bundle.deinit(gpa);
-    step.result_error_bundle = std.zig.ErrorBundle.empty;
+    step.result_error_bundle = std.Kig.ErrorBundle.empty;
 
     step.clearFailedCommand(gpa);
 

@@ -1,0 +1,842 @@
+//! proof.kig — THE ROCK UNDER KAIRO.
+//!
+//! Before a single law sentence about owning the rasteriser, two numbers decide it:
+//!   1. PARITY  — can a Kig scanline rasteriser match cairo on the house's own shapes?
+//!   2. SPEED   — is it in the same league, or is owning it a tax we would feel every frame?
+//!
+//! Method: two ARGB32 surfaces, the SAME geometry, the SAME colour, diffed byte by byte.
+//! The straight-edged shape (a chamfered rect — the pill/tab shape) is the honest parity
+//! candidate: both sides draw the identical polygon, so any difference is antialiasing and
+//! nothing else. The circle is the bounded case: cairo tessellates a bezier arc, we flatten
+//! to a regular polygon, so the geometry itself differs at the rim.
+//!
+//! Numbers out; opinion none.
+
+const std = @import("std");
+const c = @import("c");
+
+const W: u32 = 420;
+const H: u32 = 320;
+const SUB: u32 = 8; // sub-scanlines per pixel row
+const SAMPLE_NUDGE: f64 = 1e-9; // cairo's ANTIALIAS_NONE sample sits a hair ABOVE the pixel centre; see C2
+
+// ── THE WITNESS (law: KidulWM/docs/law/aa-rule.md §2) ──────────────────────────────────────────
+// Pinned from the measurement of 2026-12-23. Drift past these is error.RuleDrifted, not a warning:
+// a law whose whole content is "never change this" needs a mechanical witness, and this is it.
+// The FLAT case is pinned tightly because it is exact integer/linear geometry (short, portable).
+// The CURVE case carries slack because the circle comes from libm sin/cos, which is not ours.
+const PIN_FLAT_MAX: u32 = 7;
+const PIN_FLAT_PX: usize = 96; // measured 88
+const PIN_CURVE_MAX: u32 = 12;
+const PIN_CURVE_PX: usize = 320; // measured 253
+const PIN_RECT_MAX: u32 = 0; // C1: an axis-aligned opaque rect must be BYTE-IDENTICAL
+const PIN_RECT_PX: usize = 0;
+const PIN_C2_MAX: u32 = 0; // C2 exact geometry (integer + fractional chamfer): the scanner alone must be 0-diff
+const PIN_C2_PX: usize = 0;
+const PIN_ODD_MAX: u32 = 184; // C2 irrational geometry (64-gon): a crossing can land inside cairo's 24.8
+const PIN_ODD_PX: usize = 4; // fixed-point whisker of a sample centre. We do not chase its quantiser.
+const PIN_ORACLE_VER = "1.18.6"; // the vendored ruler's own version
+const PIN_FRAME_HASH: u64 = 0xbdace988668ea27d; // the vendored oracle's own output, measured once
+const PIN_GLASS_MAX: u32 = 8; // C3a: a translucent fill is two roundings (coverage x alpha), not one
+const PIN_GLASS_PX: usize = 400;
+const PIN_DAMAGE: u32 = 0; // C3b: a fill may not touch a pixel outside its own bbox
+const PIN_FILL_RATIO: f64 = 6.0; // measured 3.1x; 6.0 catches a 2x regression
+const PIN_BLIT_RATIO: f64 = 1.0; // measured 0.33x: a blit may never be slower than cairo
+
+// ── a premultiplied ARGB32 target (cairo's own layout: B,G,R,A on a little-endian box) ──
+
+const Img = struct {
+    px: [*]u8,
+    stride: usize,
+    w: u32,
+    h: u32,
+
+    inline fn at(self: Img, x: u32, y: u32) usize {
+        return @as(usize, y) * self.stride + @as(usize, x) * 4;
+    }
+
+    fn fillOpaque(self: Img, col: [3]u8) void {
+        var y: u32 = 0;
+        while (y < self.h) : (y += 1) {
+            var x: u32 = 0;
+            while (x < self.w) : (x += 1) {
+                const p = self.at(x, y);
+                self.px[p + 0] = col[2];
+                self.px[p + 1] = col[1];
+                self.px[p + 2] = col[0];
+                self.px[p + 3] = 255;
+            }
+        }
+    }
+};
+
+// ── the bench rasteriser: scanline crossings, SUB sub-rows, analytic x overlap ──
+
+const MAXP = 512;
+
+const Poly = struct {
+    p: [MAXP][2]f64 = undefined,
+    n: usize = 0,
+
+    fn add(self: *Poly, x: f64, y: f64) void {
+        if (self.n < MAXP) {
+            self.p[self.n] = .{ x, y };
+            self.n += 1;
+        }
+    }
+};
+
+// A diagnostic dump, in our own hands: the oracle is built without libpng, so a PNG writer would be the
+// only reason to drag that dependency back in. PPM needs nothing.
+// THE ORACLE'S OWN GATE. A pin that only names a version number can be fooled by a rebuild; a pin on the
+// BYTES the oracle produces cannot. If the ruler ever moves, this number moves first.
+fn frameHash(img: Img) u64 {
+    var h: u64 = 0xcbf29ce484222325;
+    const n = @as(usize, img.w) * @as(usize, img.h) * 4;
+    var i: usize = 0;
+    while (i < n) : (i += 1) {
+        h ^= img.px[i];
+        h *%= 0x100000001b3;
+    }
+    return h;
+}
+
+fn dumpPPM(img: Img, path: [:0]const u8) void {
+    const f = std.c.fopen(path.ptr, "wb") orelse return;
+    defer _ = std.c.fclose(f);
+    var hdr: [64]u8 = undefined;
+    const hs = std.fmt.bufPrint(&hdr, "P6\n{d} {d}\n255\n", .{ img.w, img.h }) catch return;
+    _ = std.c.fwrite(hs.ptr, 1, hs.len, f);
+    var px3: [3]u8 = undefined;
+    var y: u32 = 0;
+    while (y < img.h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < img.w) : (x += 1) {
+            const p = img.at(x, y);
+            const a: u32 = img.px[p + 3];
+            // buffer bytes are B,G,R,A (little-endian ARGB32); PPM wants R,G,B, un-premultiplied
+            px3[0] = if (a == 0) 0 else @intCast(@min(@as(u32, 255), (@as(u32, img.px[p + 2]) * 255) / a));
+            px3[1] = if (a == 0) 0 else @intCast(@min(@as(u32, 255), (@as(u32, img.px[p + 1]) * 255) / a));
+            px3[2] = if (a == 0) 0 else @intCast(@min(@as(u32, 255), (@as(u32, img.px[p]) * 255) / a));
+            _ = std.c.fwrite(&px3, 1, 3, f);
+        }
+    }
+}
+
+fn copyInto(dst: Img, src: Img) void {
+    const n = @as(usize, src.w) * @as(usize, src.h);
+    @memcpy(dst.px[0 .. n * 4], src.px[0 .. n * 4]);
+}
+
+const BBox = struct { x0: f64, y0: f64, x1: f64, y1: f64 };
+
+fn polyBBox(poly: *const Poly) BBox {
+    var b: BBox = .{ .x0 = poly.p[0][0], .y0 = poly.p[0][1], .x1 = poly.p[0][0], .y1 = poly.p[0][1] };
+    var i: usize = 1;
+    while (i < poly.n) : (i += 1) {
+        b.x0 = @min(b.x0, poly.p[i][0]);
+        b.y0 = @min(b.y0, poly.p[i][1]);
+        b.x1 = @max(b.x1, poly.p[i][0]);
+        b.y1 = @max(b.y1, poly.p[i][1]);
+    }
+    return b;
+}
+
+fn fillPoly(img: Img, rowbuf: []u32, poly: *const Poly, col: [3]u8, src_a: u32) void {
+    // bbox = the damage
+    var bx0: f64 = poly.p[0][0];
+    var by0: f64 = poly.p[0][1];
+    var bx1: f64 = poly.p[0][0];
+    var by1: f64 = poly.p[0][1];
+    var bi: usize = 1;
+    while (bi < poly.n) : (bi += 1) {
+        bx0 = @min(bx0, poly.p[bi][0]);
+        by0 = @min(by0, poly.p[bi][1]);
+        bx1 = @max(bx1, poly.p[bi][0]);
+        by1 = @max(by1, poly.p[bi][1]);
+    }
+    const rx0: u32 = @intFromFloat(@max(0.0, @floor(bx0)));
+    const ry0: u32 = @intFromFloat(@max(0.0, @floor(by0)));
+    const rx1: u32 = @min(img.w, @as(u32, @intFromFloat(@ceil(bx1) + 1.0)));
+    const ry1: u32 = @min(img.h, @as(u32, @intFromFloat(@ceil(by1) + 1.0)));
+    if (rx1 <= rx0 or ry1 <= ry0) return;
+
+    const subf: f64 = @floatFromInt(SUB);
+    const wf: f64 = @floatFromInt(img.w);
+    // the opaque premultiplied word, written straight for fully-covered runs
+    const word: u32 = @as(u32, col[2]) | (@as(u32, col[1]) << 8) | (@as(u32, col[0]) << 16) | (@as(u32, 255) << 24);
+
+    var y: u32 = ry0;
+    while (y < ry1) : (y += 1) {
+        // PASS 1: the crossings for every sub-scanline of this row (max 2 each = a simple
+        // polygon, which is what pills, chamfers, plates and balls are).
+        var cx: [SUB][2]f64 = undefined;
+        var ncx: [SUB]u32 = undefined;
+        var simple = true;
+        var k: u32 = 0;
+        while (k < SUB) : (k += 1) {
+            const sy = @as(f64, @floatFromInt(y)) + (@as(f64, @floatFromInt(k)) + 0.5) / subf;
+            var nc: u32 = 0;
+            var i: usize = 0;
+            while (i < poly.n) : (i += 1) {
+                const a = poly.p[i];
+                const b = poly.p[if (i + 1 == poly.n) 0 else i + 1];
+                if ((a[1] <= sy) != (b[1] <= sy)) {
+                    if (nc < 2) {
+                        cx[k][nc] = a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                    }
+                    nc += 1;
+                }
+            }
+            ncx[k] = nc;
+            if (nc != 2) {
+                simple = false;
+            } else if (cx[k][0] > cx[k][1]) {
+                // crossings arrive in EDGE order, not left-to-right. The solid-middle band was
+                // computed from unsorted ends on the first run of this fast path and painted the
+                // whole bbox row (max delta 184). Two comparisons fix it.
+                const t = cx[k][0];
+                cx[k][0] = cx[k][1];
+                cx[k][1] = t;
+            }
+        }
+
+        // THE SOLID MIDDLE: the x-range every sub-scanline covers. That band is identical for
+        // all SUB rows, so it is written ONCE as a straight word fill — no buffer, no blend,
+        // no division. This is the interior fast path every real rasteriser has and my first
+        // two cuts did not, which is why they measured 94x and 65x off cairo.
+        var fx0: u32 = rx0;
+        var fx1: u32 = rx0; // empty until a band is proved
+        if (simple and src_a == 255) { // a translucent fill cannot be written as a word
+            var in0 = cx[0][0];
+            var in1 = cx[0][1];
+            k = 1;
+            while (k < SUB) : (k += 1) {
+                in0 = @max(in0, cx[k][0]);
+                in1 = @min(in1, cx[k][1]);
+            }
+            if (in1 > in0) {
+                fx0 = @max(rx0, @as(u32, @intFromFloat(@ceil(in0))));
+                fx1 = @min(rx1, @as(u32, @intFromFloat(@floor(in1))));
+                var xw: u32 = fx0;
+                var row32: [*]u32 = @ptrCast(@alignCast(&img.px[@as(usize, y) * img.stride]));
+                while (xw < fx1) : (xw += 1) row32[xw] = word;
+            }
+        } else {
+            fx0 = rx0;
+            fx1 = rx0; // no fast band: everything goes through the coverage buffer
+        }
+
+        // PASS 2: the edge bands only (whatever the solid middle did not cover).
+        // The buffer is cleared and scanned ONLY in the bands: a row whose interior is solid would
+        // otherwise cost a full-row clear and a full-row scan that finds nothing (that scan was
+        // the whole 5x).
+        const has_band = fx1 > fx0;
+        if (has_band) {
+            @memset(rowbuf[rx0..fx0], 0);
+            @memset(rowbuf[fx1..rx1], 0);
+        } else {
+            @memset(rowbuf[rx0..rx1], 0);
+        }
+        var touched = false;
+        k = 0;
+        while (k < SUB) : (k += 1) {
+            if (ncx[k] != 2) continue;
+            var x0 = cx[k][0];
+            var x1 = cx[k][1];
+            if (x1 <= 0.0 or x0 >= wf or x1 <= x0) continue;
+            if (x0 < 0.0) x0 = 0.0;
+            if (x1 > wf) x1 = wf;
+            touched = true;
+            // left band, then right band; the middle is already written
+            const f0: f64 = @floatFromInt(fx0);
+            const f1: f64 = @floatFromInt(fx1);
+            if (x0 < f0) {
+                const e0 = @min(x1, f0);
+                var pxa: u32 = @intFromFloat(@floor(x0));
+                const pxe: u32 = @intFromFloat(@ceil(e0));
+                while (pxa < pxe and pxa < fx0) : (pxa += 1) {
+                    const pl: f64 = @floatFromInt(pxa);
+                    const hi = @min(e0, pl + 1.0);
+                    const lo = @max(x0, pl);
+                    if (hi > lo) {
+                        const add: u32 = @intFromFloat((hi - lo) * 255.0);
+                        rowbuf[pxa] += add;
+                    }
+                }
+            }
+            if (x1 > f1) {
+                const s0 = @max(x0, f1);
+                var pxa: u32 = @intFromFloat(@floor(s0));
+                const pxe: u32 = @intFromFloat(@ceil(x1));
+                while (pxa < pxe and pxa < img.w) : (pxa += 1) {
+                    const pl: f64 = @floatFromInt(pxa);
+                    const hi = @min(x1, pl + 1.0);
+                    const lo = @max(s0, pl);
+                    if (hi > lo) {
+                        const add: u32 = @intFromFloat((hi - lo) * 255.0);
+                        rowbuf[pxa] += add;
+                    }
+                }
+            }
+        }
+        if (!touched) continue;
+
+        // composite the edge coverage, once per pixel, in the bands only
+        var seg: u32 = 0;
+        while (seg < 2) : (seg += 1) {
+        const sxa: u32 = if (seg == 0) rx0 else (if (has_band) fx1 else rx1);
+        const sxb: u32 = if (seg == 0) (if (has_band) fx0 else rx1) else rx1;
+        var x: u32 = sxa;
+        while (x < sxb) : (x += 1) {
+            const c32 = rowbuf[x];
+            if (c32 == 0) continue;
+            const cov: u32 = @min(255, (c32 + SUB / 2) / SUB);
+            const a: u32 = (cov * src_a + 127) / 255; // coverage x source alpha, rounded once
+            const ia: u32 = 255 - a;
+            const pp = img.at(x, y);
+            const dr: u32 = img.px[pp + 2];
+            const dg: u32 = img.px[pp + 1];
+            const db: u32 = img.px[pp + 0];
+            const da: u32 = img.px[pp + 3];
+            img.px[pp + 2] = @intCast((@as(u32, col[0]) * a + dr * ia) / 255);
+            img.px[pp + 1] = @intCast((@as(u32, col[1]) * a + dg * ia) / 255);
+            img.px[pp + 0] = @intCast((@as(u32, col[2]) * a + db * ia) / 255);
+            img.px[pp + 3] = @intCast(@min(255, a + da * ia / 255));
+        }
+        }
+    }
+}
+
+// ── the geometry both sides draw ──
+
+fn cairoPoly(cr: *c.cairo_t, poly: *const Poly) void {
+    c.cairo_move_to(cr, poly.p[0][0], poly.p[0][1]);
+    var i: usize = 1;
+    while (i < poly.n) : (i += 1) c.cairo_line_to(cr, poly.p[i][0], poly.p[i][1]);
+    c.cairo_close_path(cr);
+}
+
+// C2 — the rasteriser with the AA rule switched OFF. One sample per row, at the pixel centre:
+// a pixel is covered iff its centre is inside the polygon. That is what ANTIALIAS_NONE means, and
+// because both sides draw the SAME polygon, anything left over is the scan converter, not the geometry.
+fn fillPolyNoAA(img: Img, poly: *const Poly, col: [3]u8) void {
+    var bx0: f64 = poly.p[0][0];
+    var by0: f64 = poly.p[0][1];
+    var bx1: f64 = poly.p[0][0];
+    var by1: f64 = poly.p[0][1];
+    var bi: usize = 1;
+    while (bi < poly.n) : (bi += 1) {
+        bx0 = @min(bx0, poly.p[bi][0]);
+        by0 = @min(by0, poly.p[bi][1]);
+        bx1 = @max(bx1, poly.p[bi][0]);
+        by1 = @max(by1, poly.p[bi][1]);
+    }
+    const ry0: u32 = @intFromFloat(@max(0.0, @floor(by0)));
+    const ry1: u32 = @min(img.h, @as(u32, @intFromFloat(@ceil(by1)))); // ceil, not ceil+1: a row past the
+    // shape finds zero crossings and would be reported as a non-simple polygon, which it is not.
+    const wf: f64 = @floatFromInt(img.w);
+    const word: u32 = @as(u32, col[2]) | (@as(u32, col[1]) << 8) | (@as(u32, col[0]) << 16) | (@as(u32, 255) << 24);
+
+    var skipped: u32 = 0; // rows the simple-polygon path could not take (counted, never silent)
+    var y: u32 = ry0;
+    while (y < ry1) : (y += 1) {
+        const sy = @as(f64, @floatFromInt(y)) + 0.5 - SAMPLE_NUDGE;
+        var cx: [2]f64 = undefined;
+        var nc: u32 = 0;
+        var i: usize = 0;
+        while (i < poly.n) : (i += 1) {
+            const a = poly.p[i];
+            const b = poly.p[if (i + 1 == poly.n) 0 else i + 1];
+            // the same half-open rule as the AA path: top edge in, bottom edge out
+            if ((a[1] <= sy) != (b[1] <= sy)) {
+                if (nc < 2) cx[nc] = a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                nc += 1;
+            }
+        }
+        if (nc == 0) continue; // the bbox's first/last row can sit outside a fractional shape
+        if (nc != 2) {
+            skipped += 1;
+            std.debug.print("  skip row {d}: nc={d}\n", .{ y, nc });
+            continue;
+        }
+        var xa = cx[0];
+        var xb = cx[1];
+        if (xa > xb) {
+            const t = xa;
+            xa = xb;
+            xb = t;
+        }
+        // centre sampling, boundary INCLUDED (centre <= xb): a 45-degree edge on integer geometry lands
+        // exactly on a pixel centre once per row — 88 pixels on the chamfer — and which side that pixel
+        // falls on is decided by the y-nudge above, not by this test. Measured, not assumed.
+        var x0: i64 = @intFromFloat(@ceil(xa - 0.5));
+        const x1: i64 = @as(i64, @intFromFloat(@floor(xb - 0.5))) + 1;
+        if (x0 < 0) x0 = 0;
+        var xe: i64 = x1;
+        if (xe > @as(i64, @intFromFloat(wf))) xe = @intFromFloat(wf);
+        var xw: i64 = x0;
+        var row32: [*]u32 = @ptrCast(@alignCast(&img.px[@as(usize, y) * img.stride]));
+        while (xw < xe) : (xw += 1) row32[@intCast(xw)] = word;
+    }
+    if (skipped > 0) std.debug.print("  (no-AA: {d} row(s) skipped — non-simple polygon)\n", .{skipped});
+}
+
+// ── the geometry both sides draw ──
+
+fn chamferPoly(p: *Poly, x0: f64, y0: f64, x1: f64, y1: f64, ch: f64) void {
+    p.n = 0;
+    p.add(x0 + ch, y0);
+    p.add(x1 - ch, y0);
+    p.add(x1, y0 + ch);
+    p.add(x1, y1 - ch);
+    p.add(x1 - ch, y1);
+    p.add(x0 + ch, y1);
+    p.add(x0, y1 - ch);
+    p.add(x0, y0 + ch);
+}
+
+fn circlePoly(p: *Poly, cx: f64, cy: f64, r: f64, n: u32) void {
+    p.n = 0;
+    var i: u32 = 0;
+    while (i < n) : (i += 1) {
+        const t = 2.0 * std.math.pi * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(n));
+        p.add(cx + r * @cos(t), cy + r * @sin(t));
+    }
+}
+
+fn cairoChamfer(cr: *c.cairo_t, x0: f64, y0: f64, x1: f64, y1: f64, ch: f64) void {
+    c.cairo_new_path(cr);
+    c.cairo_move_to(cr, x0 + ch, y0);
+    c.cairo_line_to(cr, x1 - ch, y0);
+    c.cairo_line_to(cr, x1, y0 + ch);
+    c.cairo_line_to(cr, x1, y1 - ch);
+    c.cairo_line_to(cr, x1 - ch, y1);
+    c.cairo_line_to(cr, x0 + ch, y1);
+    c.cairo_line_to(cr, x0, y1 - ch);
+    c.cairo_line_to(cr, x0, y0 + ch);
+    c.cairo_close_path(cr);
+}
+
+// ── measurement ──
+
+const Delta = struct {
+    max: u32 = 0,
+    mean: f64 = 0,
+    over2: usize = 0,
+    over0: usize = 0, // differing at ALL: the C1 gate (no AA exists to differ by a little)
+    px_total: usize = 0,
+};
+
+fn diff(a: Img, b: Img) Delta {
+    var d = Delta{};
+    const n = @as(usize, a.w) * @as(usize, a.h);
+    d.px_total = n;
+    var acc: u64 = 0;
+    var y: u32 = 0;
+    while (y < a.h) : (y += 1) {
+        var x: u32 = 0;
+        while (x < a.w) : (x += 1) {
+            const p = a.at(x, y);
+            var worst: u32 = 0;
+            var sum: u32 = 0;
+            inline for (.{ 0, 1, 2, 3 }) |k| {
+                const va: i32 = a.px[p + k];
+                const vb: i32 = b.px[p + k];
+                const dv: u32 = @intCast(if (va > vb) va - vb else vb - va);
+                if (dv > worst) worst = dv;
+                sum += dv;
+            }
+            if (worst > d.max) d.max = worst;
+            if (worst > 2) d.over2 += 1;
+            if (worst > 0) d.over0 += 1;
+            acc += sum;
+        }
+    }
+    d.mean = @as(f64, @floatFromInt(acc)) / @as(f64, @floatFromInt(n * 4));
+    return d;
+}
+
+fn nowUs() i128 {
+    var ts: std.os.linux.timespec = undefined;
+    if (std.os.linux.clock_gettime(std.os.linux.CLOCK.MONOTONIC, &ts) != 0) return 0;
+    return @as(i128, @intCast(ts.sec)) * 1_000_000 + @divTrunc(@as(i128, @intCast(ts.nsec)), 1000);
+}
+
+pub fn main() void {
+    const bg = [3]u8{ 24, 26, 28 }; // the plate, dark
+    const ink = [3]u8{ 196, 210, 190 }; // the house's pale ink
+    const iters: u32 = 200;
+
+    // buffers: cairo's stride for ARGB32 is 4-byte aligned, and W*4 already is
+    var buf_ref: [W * H * 4]u8 = undefined;
+    var buf_kig: [W * H * 4]u8 = undefined;
+    var rowbuf: [W]u32 = undefined;
+    const stride_c: c_int = c.cairo_format_stride_for_width(c.FORMAT_ARGB32, @intCast(W));
+    std.debug.print("stride from cairo: {d} (ours {d})\n", .{ stride_c, W * 4 });
+
+    const s_ref = c.cairo_image_surface_create_for_data(&buf_ref, c.FORMAT_ARGB32, @intCast(W), @intCast(H), stride_c).?;
+    const s_kig = c.cairo_image_surface_create_for_data(&buf_kig, c.FORMAT_ARGB32, @intCast(W), @intCast(H), stride_c).?;
+    const cr = c.cairo_create(s_ref).?;
+
+    const img_ref = Img{ .px = &buf_ref, .stride = @intCast(stride_c), .w = W, .h = H };
+    const img_kig = Img{ .px = &buf_kig, .stride = @intCast(stride_c), .w = W, .h = H };
+
+    // ── 1. the plate, both sides ──
+    img_ref.fillOpaque(bg);
+    c.cairo_surface_flush(s_ref);
+    const cr2 = c.cairo_create(s_ref).?;
+    c.cairo_set_source_rgba(cr2, 24.0 / 255.0, 26.0 / 255.0, 28.0 / 255.0, 1.0);
+    c.cairo_paint(cr2);
+    c.cairo_destroy(cr2);
+    c.cairo_surface_flush(s_ref);
+    img_kig.fillOpaque(bg);
+
+    // ── 1b. C1 — an OPAQUE AXIS-ALIGNED RECT on integer bounds. No antialiasing exists to differ, so the
+    // gate is 0-diff, byte for byte. Odd coordinates on purpose (37/41/250/208): a round number hides an
+    // off-by-one in span rounding, and this is the test that would have to catch it.
+    img_ref.fillOpaque(bg);
+    img_kig.fillOpaque(bg);
+    const qx0: f64 = 37.0;
+    const qy0: f64 = 41.0;
+    const qx1: f64 = 250.0;
+    const qy1: f64 = 208.0;
+    c.cairo_new_path(cr);
+    c.cairo_rectangle(cr, qx0, qy0, qx1 - qx0, qy1 - qy0);
+    c.cairo_set_source_rgba(cr, 196.0 / 255.0, 210.0 / 255.0, 190.0 / 255.0, 1.0);
+    c.cairo_fill(cr);
+    c.cairo_surface_flush(s_ref);
+    var p_rect = Poly{};
+    p_rect.add(qx0, qy0);
+    p_rect.add(qx1, qy0);
+    p_rect.add(qx1, qy1);
+    p_rect.add(qx0, qy1);
+    fillPoly(img_kig, rowbuf[0..], &p_rect, ink, 255);
+    const d_rect = diff(img_ref, img_kig);
+    std.debug.print("C1 RECT  max {d}  differing {d} of {d}\n", .{ d_rect.max, d_rect.over0, d_rect.px_total });
+
+    // ── 1c. C2 — the SAME polygon on both sides, antialiasing OFF. Cairo gets our vertices, not its own
+    // arcs, so a difference here is the scan converter and nothing else. Three shapes, because they fail
+    // differently: straight sides plus 45-degree corners, the same at a fractional origin, and a 64-gon.
+    var outside: u32 = 0;
+    var glass_max: u32 = 0;
+    var oracle_hash: u64 = 0;
+    var glass_px: usize = 0;
+    var c2_exact_max: u32 = 0;
+    var c2_exact_px: usize = 0;
+    var c2_odd_max: u32 = 0;
+    var c2_odd_px: usize = 0;
+    {
+        var p_ch = Poly{};
+        chamferPoly(&p_ch, 40.0, 36.0, 380.0, 284.0, 44.0);
+        var p_sub = Poly{};
+        chamferPoly(&p_sub, 40.3, 36.7, 379.6, 283.4, 44.0);
+        var p_64 = Poly{};
+        circlePoly(&p_64, 210.0, 160.0, 92.0, 64);
+        const shapes = [_]struct { name: []const u8, poly: *const Poly, exact: bool }{
+            .{ .name = "CHAMFER ", .poly = &p_ch, .exact = true },
+            .{ .name = "SUBPX   ", .poly = &p_sub, .exact = true },
+            .{ .name = "POLY64  ", .poly = &p_64, .exact = false },
+        };
+        for (shapes) |sh| {
+            img_ref.fillOpaque(bg);
+            img_kig.fillOpaque(bg);
+            c.cairo_new_path(cr);
+            c.cairo_set_antialias(cr, c.ANTIALIAS_NONE);
+            cairoPoly(cr, sh.poly);
+            c.cairo_set_source_rgba(cr, 196.0 / 255.0, 210.0 / 255.0, 190.0 / 255.0, 1.0);
+            c.cairo_fill(cr);
+            c.cairo_surface_flush(s_ref);
+            fillPolyNoAA(img_kig, sh.poly, ink);
+            const d = diff(img_ref, img_kig);
+            std.debug.print("C2 {s} max {d}  differing {d} of {d}\n", .{ sh.name, d.max, d.over0, d.px_total });
+            if (sh.exact) {
+                if (d.max > c2_exact_max) c2_exact_max = d.max;
+                c2_exact_px += d.over0;
+            } else {
+                if (d.max > c2_odd_max) c2_odd_max = d.max;
+                c2_odd_px += d.over0;
+            }
+        }
+        c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
+    }
+
+    // ── 1d. C3a — THE COMPOSITOR. Glass is in the house (pills, plates), so parity under source alpha is
+    // not optional. Both sides start from identical bytes: cairo draws the striped base into the reference,
+    // then the buffer is copied into ours, so only the translucent fill is on trial.
+    {
+        img_ref.fillOpaque(bg);
+        c.cairo_set_source_rgba(cr, 90.0 / 255.0, 96.0 / 255.0, 104.0 / 255.0, 1.0);
+        c.cairo_rectangle(cr, 0, 40, W, 30);
+        c.cairo_fill(cr);
+        c.cairo_set_source_rgba(cr, 120.0 / 255.0, 126.0 / 255.0, 130.0 / 255.0, 1.0);
+        c.cairo_rectangle(cr, 0, 200, W, 70);
+        c.cairo_fill(cr);
+        c.cairo_surface_flush(s_ref);
+        copyInto(img_kig, img_ref);
+
+        var p_glass = Poly{};
+        chamferPoly(&p_glass, 40.0, 36.0, 380.0, 284.0, 44.0);
+        c.cairo_new_path(cr);
+        c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
+        cairoPoly(cr, &p_glass);
+        c.cairo_set_source_rgba(cr, 226.0 / 255.0, 232.0 / 255.0, 240.0 / 255.0, 153.0 / 255.0);
+        c.cairo_fill(cr);
+        c.cairo_surface_flush(s_ref);
+        fillPoly(img_kig, rowbuf[0..], &p_glass, .{ 226, 232, 240 }, 153);
+        const d_glass = diff(img_ref, img_kig);
+        glass_max = d_glass.max;
+        glass_px = d_glass.over2;
+        std.debug.print("C3a GLASS  max {d}  mean {d:.4}  px>2 {d} of {d}\n", .{ d_glass.max, d_glass.mean, d_glass.over2, d_glass.px_total });
+    }
+
+    // ── 1e. C3b — THE DAMAGE RECTANGLE. Draw a three-shape scene from a bare background, compute the union
+    // of the shapes' bboxes, then prove that NOTHING outside it changed. A frame may only be repainted
+    // where it was damaged, so a paint outside its own bbox is the disco bug's seed.
+    {
+        img_kig.fillOpaque(bg);
+        var p_a = Poly{};
+        chamferPoly(&p_a, 40.0, 36.0, 380.0, 284.0, 44.0);
+        var p_b = Poly{};
+        circlePoly(&p_b, 210.0, 160.0, 92.0, 64);
+        var p_c = Poly{};
+        p_c.add(37.0, 41.0);
+        p_c.add(250.0, 41.0);
+        p_c.add(250.0, 208.0);
+        p_c.add(37.0, 208.0);
+        fillPoly(img_kig, rowbuf[0..], &p_a, ink, 255);
+        fillPoly(img_kig, rowbuf[0..], &p_b, .{ 210, 120, 90 }, 255);
+        fillPoly(img_kig, rowbuf[0..], &p_c, .{ 90, 160, 210 }, 200);
+
+        const ba = polyBBox(&p_a);
+        const bb = polyBBox(&p_b);
+        const bc = polyBBox(&p_c);
+        const ux0: f64 = @min(ba.x0, @min(bb.x0, bc.x0));
+        const uy0: f64 = @min(ba.y0, @min(bb.y0, bc.y0));
+        const ux1: f64 = @max(ba.x1, @max(bb.x1, bc.x1));
+        const uy1: f64 = @max(ba.y1, @max(bb.y1, bc.y1));
+        const gx0: u32 = @intFromFloat(@floor(ux0));
+        const gy0: u32 = @intFromFloat(@floor(uy0));
+        const gx1: u32 = @min(W, @as(u32, @intFromFloat(@ceil(ux1))));
+        const gy1: u32 = @min(H, @as(u32, @intFromFloat(@ceil(uy1))));
+
+        outside = 0;
+        var yy: u32 = 0;
+        while (yy < H) : (yy += 1) {
+            var xx: u32 = 0;
+            while (xx < W) : (xx += 1) {
+                if (xx >= gx0 and xx < gx1 and yy >= gy0 and yy < gy1) continue;
+                const pp = img_kig.at(xx, yy);
+                if (img_kig.px[pp] != bg[2] or img_kig.px[pp + 1] != bg[1] or img_kig.px[pp + 2] != bg[0]) outside += 1;
+            }
+        }
+        std.debug.print("C3b DAMAGE  union {d},{d}..{d},{d}  px touched outside it: {d}\n", .{ gx0, gy0, gx1, gy1, outside });
+    }
+
+    // ── 2. the straight-edged house shape: the honest parity candidate. It owns its frame: leaning on
+    // whatever the previous block left in the buffers made this test silently asymmetric the day a block
+    // started drawing on one side only.
+    img_ref.fillOpaque(bg);
+    img_kig.fillOpaque(bg);
+    var pc = Poly{};
+    chamferPoly(&pc, 40.0, 36.0, 380.0, 284.0, 44.0);
+    c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
+    c.cairo_set_source_rgba(cr, 196.0 / 255.0, 210.0 / 255.0, 190.0 / 255.0, 1.0);
+    cairoChamfer(cr, 40.0, 36.0, 380.0, 284.0, 44.0);
+    c.cairo_fill(cr);
+    c.cairo_surface_flush(s_ref);
+    fillPoly(img_kig, rowbuf[0..], &pc, ink, 255);
+
+    const d_flat = diff(img_ref, img_kig);
+    std.debug.print(
+        "CHAMFER  max {d}  mean {d:.3}  px>2 {d} of {d} ({d:.3}%)\n",
+        .{ d_flat.max, d_flat.mean, d_flat.over2, d_flat.px_total, 100.0 * @as(f64, @floatFromInt(d_flat.over2)) / @as(f64, @floatFromInt(d_flat.px_total)) },
+    );
+    oracle_hash = frameHash(img_ref);
+    std.debug.print("ORACLE cairo {s}  reference frame hash 0x{x:0>16}  pinned 0x{x:0>16}\n", .{ std.mem.span(c.cairo_version_string()), oracle_hash, PIN_FRAME_HASH });
+    dumpPPM(img_ref, "/tmp/proof-chamfer-cairo.ppm");
+    dumpPPM(img_kig, "/tmp/proof-chamfer-kig.ppm");
+
+    // ── 3. the curve: cairo tessellates a bezier, we flatten to a 256-gon ──
+    img_ref.fillOpaque(bg);
+    img_kig.fillOpaque(bg);
+    c.cairo_new_path(cr);
+    c.cairo_arc(cr, 210.0, 160.0, 92.0, 0.0, 2.0 * std.math.pi);
+    c.cairo_fill(cr);
+    c.cairo_surface_flush(s_ref);
+    var pr = Poly{};
+    circlePoly(&pr, 210.0, 160.0, 92.0, 256);
+    fillPoly(img_kig, rowbuf[0..], &pr, ink, 255);
+    const d_curve = diff(img_ref, img_kig);
+    std.debug.print(
+        "CIRCLE   max {d}  mean {d:.3}  px>2 {d} of {d} ({d:.3}%)\n",
+        .{ d_curve.max, d_curve.mean, d_curve.over2, d_curve.px_total, 100.0 * @as(f64, @floatFromInt(d_curve.over2)) / @as(f64, @floatFromInt(d_curve.px_total)) },
+    );
+
+    // ── 4. the bill: fill the chamfer `iters` times, each side, same machine ──
+    var t0 = nowUs();
+    var i: u32 = 0;
+    while (i < iters) : (i += 1) {
+        cairoChamfer(cr, 40.0, 36.0, 380.0, 284.0, 44.0);
+        c.cairo_fill(cr);
+    }
+    c.cairo_surface_flush(s_ref);
+    const t_cairo = nowUs() - t0;
+
+    t0 = nowUs();
+    i = 0;
+    while (i < iters) : (i += 1) {
+        fillPoly(img_kig, rowbuf[0..], &pc, ink, 255);
+    }
+    const t_kig = nowUs() - t0;
+
+    // controls: what does a full-surface paint and a NO-AA fill cost on this machine?
+    var t_c: i128 = nowUs();
+    i = 0;
+    while (i < iters) : (i += 1) {
+        c.cairo_paint(cr);
+    }
+    c.cairo_surface_flush(s_ref);
+    const t_paint = nowUs() - t_c;
+    t_c = nowUs();
+    c.cairo_set_antialias(cr, c.ANTIALIAS_NONE);
+    i = 0;
+    while (i < iters) : (i += 1) {
+        cairoChamfer(cr, 40.0, 36.0, 380.0, 284.0, 44.0);
+        c.cairo_fill(cr);
+    }
+    c.cairo_surface_flush(s_ref);
+    const t_noaa = nowUs() - t_c;
+    c.cairo_set_antialias(cr, c.ANTIALIAS_DEFAULT);
+    // ── 5. the BLIT: where frames actually go (a sprite, a cached panel, a glyph) ──
+    //    cairo does it as source-surface + clip + paint; we do it as one row copy.
+    var t_blit_s: i128 = nowUs();
+    i = 0;
+    while (i < iters) : (i += 1) {
+        c.cairo_save(cr);
+        c.cairo_set_source_surface(cr, s_kig, 0.0, 0.0);
+        c.cairo_rectangle(cr, 20.0, 20.0, 240.0, 180.0);
+        c.cairo_clip(cr);
+        c.cairo_paint(cr);
+        c.cairo_restore(cr);
+    }
+    c.cairo_surface_flush(s_ref);
+    const t_blit_cairo = nowUs() - t_blit_s;
+    t_blit_s = nowUs();
+    i = 0;
+    while (i < iters) : (i += 1) {
+        var ry: u32 = 20;
+        while (ry < 200) : (ry += 1) {
+            const so = @as(usize, ry) * img_kig.stride + 20 * 4;
+            const do_ = @as(usize, ry) * img_ref.stride + 20 * 4;
+            @memcpy(img_ref.px[do_ .. do_ + 240 * 4], img_kig.px[so .. so + 240 * 4]);
+        }
+    }
+    const f_iters_b: f64 = @floatFromInt(iters);
+    std.debug.print(
+        "BLIT     cairo {d:.3} ms   kig {d:.3} ms   ratio {d:.2}x  (240x180 opaque copy)\n",
+        .{ @as(f64, @floatFromInt(t_blit_cairo)) / 1000.0 / f_iters_b, @as(f64, @floatFromInt(nowUs() - t_blit_s)) / 1000.0 / f_iters_b, @as(f64, @floatFromInt(nowUs() - t_blit_s)) / @as(f64, @floatFromInt(t_blit_cairo)) },
+    );
+
+    const f_iters: f64 = @floatFromInt(iters);
+    std.debug.print(
+        "CONTROL  cairo_paint(420x320) {d:.3} ms   cairo NO-AA fill {d:.3} ms\n",
+        .{ @as(f64, @floatFromInt(t_paint)) / 1000.0 / f_iters, @as(f64, @floatFromInt(t_noaa)) / 1000.0 / f_iters },
+    );
+    std.debug.print(
+        "SPEED    cairo {d:.3} ms/fill   kig {d:.3} ms/fill   ratio {d:.2}x\n",
+        .{ @as(f64, @floatFromInt(t_cairo)) / 1000.0 / f_iters, @as(f64, @floatFromInt(t_kig)) / 1000.0 / f_iters, @as(f64, @floatFromInt(t_kig)) / @as(f64, @floatFromInt(t_cairo)) },
+    );
+
+    // ── 6. THE WITNESS ──
+    var checks: u32 = 0;
+    var fails: u32 = 0;
+    const ratios_ok = @as(f64, @floatFromInt(t_kig)) / @as(f64, @floatFromInt(t_cairo));
+    const blit_ratio = @as(f64, @floatFromInt(nowUs() - t_blit_s)) / @as(f64, @floatFromInt(t_blit_cairo));
+
+    checks += 1;
+    if (d_flat.max > PIN_FLAT_MAX) {
+        fails += 1;
+        std.debug.print("FAIL parity-flat-max: {d} > {d}\n", .{ d_flat.max, PIN_FLAT_MAX });
+    }
+    checks += 1;
+    if (d_flat.over2 > PIN_FLAT_PX) {
+        fails += 1;
+        std.debug.print("FAIL parity-flat-px: {d} > {d}\n", .{ d_flat.over2, PIN_FLAT_PX });
+    }
+    checks += 1;
+    if (d_curve.max > PIN_CURVE_MAX) {
+        fails += 1;
+        std.debug.print("FAIL parity-curve-max: {d} > {d}\n", .{ d_curve.max, PIN_CURVE_MAX });
+    }
+    checks += 1;
+    if (d_curve.over2 > PIN_CURVE_PX) {
+        fails += 1;
+        std.debug.print("FAIL parity-curve-px: {d} > {d}\n", .{ d_curve.over2, PIN_CURVE_PX });
+    }
+    checks += 1;
+    if (!std.mem.eql(u8, std.mem.span(c.cairo_version_string()), PIN_ORACLE_VER)) {
+        fails += 1;
+        std.debug.print("FAIL oracle-version: {s} != {s} (the ruler is not the pinned ruler)\n", .{ std.mem.span(c.cairo_version_string()), PIN_ORACLE_VER });
+    }
+    checks += 1;
+    if (oracle_hash != PIN_FRAME_HASH) {
+        fails += 1;
+        std.debug.print("FAIL oracle-bytes: frame hash 0x{x:0>16} != 0x{x:0>16} (the ruler MOVED — re-derive the numbers, do not adjust the pin)\n", .{ oracle_hash, PIN_FRAME_HASH });
+    }
+    checks += 1;
+    if (glass_max > PIN_GLASS_MAX or glass_px > PIN_GLASS_PX) {
+        fails += 1;
+        std.debug.print("FAIL c3a-glass: max {d}/px {d} over {d}/{d} (a translucent fill is coverage x alpha, two roundings)\n", .{ glass_max, glass_px, PIN_GLASS_MAX, PIN_GLASS_PX });
+    }
+    checks += 1;
+    if (outside > PIN_DAMAGE) {
+        fails += 1;
+        std.debug.print("FAIL c3b-damage: {d} px painted outside the union bbox\n", .{outside});
+    }
+    checks += 1;
+    if (c2_exact_max > PIN_C2_MAX) {
+        fails += 1;
+        std.debug.print("FAIL c2-exact-max: {d} > {d} (same polygon, no AA — the scanner alone must agree)\n", .{ c2_exact_max, PIN_C2_MAX });
+    }
+    checks += 1;
+    if (c2_exact_px > PIN_C2_PX) {
+        fails += 1;
+        std.debug.print("FAIL c2-exact-px: {d} > {d}\n", .{ c2_exact_px, PIN_C2_PX });
+    }
+    checks += 1;
+    if (c2_odd_max > PIN_ODD_MAX or c2_odd_px > PIN_ODD_PX) {
+        fails += 1;
+        std.debug.print("FAIL c2-odd: max {d}/px {d} over {d}/{d} (irrational vertices drifted — the 24.8 whisker is 4 px, not ten)\n", .{ c2_odd_max, c2_odd_px, PIN_ODD_MAX, PIN_ODD_PX });
+    }
+    checks += 1;
+    if (d_rect.max > PIN_RECT_MAX) {
+        fails += 1;
+        std.debug.print("FAIL c1-rect-max: {d} > {d} (no AA exists — this must be 0)\n", .{ d_rect.max, PIN_RECT_MAX });
+    }
+    checks += 1;
+    if (d_rect.over0 > PIN_RECT_PX) {
+        fails += 1;
+        std.debug.print("FAIL c1-rect-px: {d} > {d}\n", .{ d_rect.over0, PIN_RECT_PX });
+    }
+    checks += 1;
+    if (ratios_ok > PIN_FILL_RATIO) {
+        fails += 1;
+        std.debug.print("FAIL fill-ratio: {d:.2}x > {d:.2}x\n", .{ ratios_ok, PIN_FILL_RATIO });
+    }
+    checks += 1;
+    if (blit_ratio > PIN_BLIT_RATIO) {
+        fails += 1;
+        std.debug.print("FAIL blit-ratio: {d:.2}x > {d:.2}x\n", .{ blit_ratio, PIN_BLIT_RATIO });
+    }
+
+    std.debug.print("RESULT: {d} checks, {d} failures\n", .{ checks, fails });
+    if (fails != 0) {
+        std.debug.print("error.RuleDrifted — see docs/law/aa-rule.md §2\n", .{});
+        std.process.exit(1);
+    }
+
+    c.cairo_destroy(cr);
+    c.cairo_surface_destroy(s_ref);
+    c.cairo_surface_destroy(s_kig);
+}

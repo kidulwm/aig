@@ -5,8 +5,8 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const Configuration = std.Build.Configuration;
-const OutMessage = std.zig.Client.Message;
-const InMessage = std.zig.Server.Message;
+const OutMessage = std.Kig.Client.Message;
+const InMessage = std.Kig.Server.Message;
 const Reader = Io.Reader;
 const Writer = Io.Writer;
 

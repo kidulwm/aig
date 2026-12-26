@@ -3402,7 +3402,7 @@ fn transBuiltinCall(
     }
 
     const builtin = builtins.map.get(builtin_name) orelse
-        return t.fail(error.UnsupportedTranslation, call.builtin_tok, "TODO implement function '{s}' in std.zig.c_builtins", .{builtin_name});
+        return t.fail(error.UnsupportedTranslation, call.builtin_tok, "TODO implement function '{s}' in std.Kig.c_builtins", .{builtin_name});
 
     if (builtin.tag) |tag| switch (tag) {
         .byte_swap, .ceil, .cos, .sin, .exp, .exp2, .exp10, .abs, .log, .log2, .log10, .round, .sqrt, .trunc, .floor => {
@@ -4184,7 +4184,7 @@ fn createNumberNode(t: *Translator, num: anytype) !ZigNode {
 
 fn createCharLiteralNode(t: *Translator, narrow: bool, val: u32) TransError!ZigNode {
     return ZigTag.char_literal.create(t.arena, if (narrow)
-        try std.fmt.allocPrint(t.arena, "'{f}'", .{std.zig.fmtChar(@as(u8, @intCast(val)))})
+        try std.fmt.allocPrint(t.arena, "'{f}'", .{std.Kig.fmtChar(@as(u8, @intCast(val)))})
     else
         try std.fmt.allocPrint(t.arena, "'\\u{{{x}}}'", .{val}));
 }
@@ -4206,7 +4206,7 @@ fn createBinOpNode(
     return ZigNode.initPayload(&payload.base);
 }
 
-pub fn createHelperCallNode(t: *Translator, name: std.meta.DeclEnum(std.zig.c_translation.helpers), args_opt: ?[]const ZigNode) !ZigNode {
+pub fn createHelperCallNode(t: *Translator, name: std.meta.DeclEnum(std.Kig.c_translation.helpers), args_opt: ?[]const ZigNode) !ZigNode {
     if (args_opt) |args| {
         return ZigTag.helper_call.create(t.arena, .{
             .name = @tagName(name),

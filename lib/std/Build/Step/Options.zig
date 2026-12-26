@@ -62,14 +62,14 @@ fn printType(
     switch (T) {
         []const []const u8 => {
             if (name) |payload| {
-                try out.print(gpa, "pub const {f}: []const []const u8 = ", .{std.zig.fmtId(payload)});
+                try out.print(gpa, "pub const {f}: []const []const u8 = ", .{std.Kig.fmtId(payload)});
             }
 
             try out.appendSlice(gpa, "&[_][]const u8{\n");
 
             for (value) |slice| {
                 try out.appendNTimes(gpa, ' ', indent);
-                try out.print(gpa, "    \"{f}\",\n", .{std.zig.fmtString(slice)});
+                try out.print(gpa, "    \"{f}\",\n", .{std.Kig.fmtString(slice)});
             }
 
             if (name != null) {
@@ -83,28 +83,28 @@ fn printType(
         []const u8 => {
             if (name) |some| {
                 try out.print(gpa, "pub const {f}: []const u8 = \"{f}\";", .{
-                    std.zig.fmtId(some), std.zig.fmtString(value),
+                    std.Kig.fmtId(some), std.Kig.fmtString(value),
                 });
             } else {
-                try out.print(gpa, "\"{f}\",", .{std.zig.fmtString(value)});
+                try out.print(gpa, "\"{f}\",", .{std.Kig.fmtString(value)});
             }
             return out.appendSlice(gpa, "\n");
         },
         [:0]const u8 => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: [:0]const u8 = \"{f}\";", .{ std.zig.fmtId(some), std.zig.fmtString(value) });
+                try out.print(gpa, "pub const {f}: [:0]const u8 = \"{f}\";", .{ std.Kig.fmtId(some), std.Kig.fmtString(value) });
             } else {
-                try out.print(gpa, "\"{f}\",", .{std.zig.fmtString(value)});
+                try out.print(gpa, "\"{f}\",", .{std.Kig.fmtString(value)});
             }
             return out.appendSlice(gpa, "\n");
         },
         ?[]const u8 => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: ?[]const u8 = ", .{std.zig.fmtId(some)});
+                try out.print(gpa, "pub const {f}: ?[]const u8 = ", .{std.Kig.fmtId(some)});
             }
 
             if (value) |payload| {
-                try out.print(gpa, "\"{f}\"", .{std.zig.fmtString(payload)});
+                try out.print(gpa, "\"{f}\"", .{std.Kig.fmtString(payload)});
             } else {
                 try out.appendSlice(gpa, "null");
             }
@@ -118,11 +118,11 @@ fn printType(
         },
         ?[:0]const u8 => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: ?[:0]const u8 = ", .{std.zig.fmtId(some)});
+                try out.print(gpa, "pub const {f}: ?[:0]const u8 = ", .{std.Kig.fmtId(some)});
             }
 
             if (value) |payload| {
-                try out.print(gpa, "\"{f}\"", .{std.zig.fmtString(payload)});
+                try out.print(gpa, "\"{f}\"", .{std.Kig.fmtString(payload)});
             } else {
                 try out.appendSlice(gpa, "null");
             }
@@ -136,7 +136,7 @@ fn printType(
         },
         std.SemanticVersion => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: @import(\"std\").SemanticVersion = ", .{std.zig.fmtId(some)});
+                try out.print(gpa, "pub const {f}: @import(\"std\").SemanticVersion = ", .{std.Kig.fmtId(some)});
             }
 
             try out.appendSlice(gpa, ".{\n");
@@ -149,11 +149,11 @@ fn printType(
 
             if (value.pre) |some| {
                 try out.appendNTimes(gpa, ' ', indent);
-                try out.print(gpa, "    .pre = \"{f}\",\n", .{std.zig.fmtString(some)});
+                try out.print(gpa, "    .pre = \"{f}\",\n", .{std.Kig.fmtString(some)});
             }
             if (value.build) |some| {
                 try out.appendNTimes(gpa, ' ', indent);
-                try out.print(gpa, "    .build = \"{f}\",\n", .{std.zig.fmtString(some)});
+                try out.print(gpa, "    .build = \"{f}\",\n", .{std.Kig.fmtString(some)});
             }
 
             if (name != null) {
@@ -169,7 +169,7 @@ fn printType(
     switch (@typeInfo(T)) {
         .array => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: {s} = ", .{ std.zig.fmtId(some), @typeName(T) });
+                try out.print(gpa, "pub const {f}: {s} = ", .{ std.Kig.fmtId(some), @typeName(T) });
             }
 
             try out.print(gpa, "{s} {{\n", .{@typeName(T)});
@@ -193,7 +193,7 @@ fn printType(
             }
 
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: {s} = ", .{ std.zig.fmtId(some), @typeName(T) });
+                try out.print(gpa, "pub const {f}: {s} = ", .{ std.Kig.fmtId(some), @typeName(T) });
             }
 
             try out.print(gpa, "&[_]{s} {{\n", .{@typeName(p.child)});
@@ -213,7 +213,7 @@ fn printType(
         },
         .optional => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: {s} = ", .{ std.zig.fmtId(some), @typeName(T) });
+                try out.print(gpa, "pub const {f}: {s} = ", .{ std.Kig.fmtId(some), @typeName(T) });
             }
 
             if (value) |inner| {
@@ -241,7 +241,7 @@ fn printType(
         .null,
         => {
             if (name) |some| {
-                try out.print(gpa, "pub const {f}: {s} = {any};\n", .{ std.zig.fmtId(some), @typeName(T), value });
+                try out.print(gpa, "pub const {f}: {s} = {any};\n", .{ std.Kig.fmtId(some), @typeName(T), value });
             } else {
                 try out.print(gpa, "{any},\n", .{value});
             }
@@ -252,9 +252,9 @@ fn printType(
 
             if (name) |some| {
                 try out.print(gpa, "pub const {f}: {f} = .{f};\n", .{
-                    std.zig.fmtId(some),
-                    std.zig.fmtId(@typeName(T)),
-                    std.zig.fmtIdFlags(@tagName(value), .{ .allow_underscore = true, .allow_primitive = true }),
+                    std.Kig.fmtId(some),
+                    std.Kig.fmtId(@typeName(T)),
+                    std.Kig.fmtIdFlags(@tagName(value), .{ .allow_underscore = true, .allow_primitive = true }),
                 });
             }
             return;
@@ -264,8 +264,8 @@ fn printType(
 
             if (name) |some| {
                 try out.print(gpa, "pub const {f}: {f} = ", .{
-                    std.zig.fmtId(some),
-                    std.zig.fmtId(@typeName(T)),
+                    std.Kig.fmtId(some),
+                    std.Kig.fmtId(@typeName(T)),
                 });
                 try printStructValue(options, out, info, value, indent);
             }
@@ -299,12 +299,12 @@ fn printEnum(
     if (gop.found_existing) return;
 
     try out.appendNTimes(gpa, ' ', indent);
-    try out.print(gpa, "pub const {f} = enum ({s}) {{\n", .{ std.zig.fmtId(@typeName(T)), @typeName(val.tag_type) });
+    try out.print(gpa, "pub const {f} = enum ({s}) {{\n", .{ std.Kig.fmtId(@typeName(T)), @typeName(val.tag_type) });
 
     inline for (val.field_names, val.field_values) |field_name, field_value| {
         try out.appendNTimes(gpa, ' ', indent);
         try out.print(gpa, "    {f} = {d},\n", .{
-            std.zig.fmtIdFlags(field_name, .{ .allow_primitive = true }), field_value,
+            std.Kig.fmtIdFlags(field_name, .{ .allow_primitive = true }), field_value,
         });
     }
 
@@ -329,7 +329,7 @@ fn printStruct(
     if (gop.found_existing) return;
 
     try out.appendNTimes(gpa, ' ', indent);
-    try out.print(gpa, "pub const {f} = ", .{std.zig.fmtId(@typeName(T))});
+    try out.print(gpa, "pub const {f} = ", .{std.Kig.fmtId(@typeName(T))});
 
     switch (val.layout) {
         .@"extern" => try out.appendSlice(gpa, "extern struct"),
@@ -347,12 +347,12 @@ fn printStruct(
         // If the type name doesn't contains a '.' the type is from zig builtins.
         if (std.mem.containsAtLeast(u8, type_name, 1, ".")) {
             try out.print(gpa, "    {f}: {f}", .{
-                std.zig.fmtIdFlags(field_name, .{ .allow_underscore = true, .allow_primitive = true }),
-                std.zig.fmtId(type_name),
+                std.Kig.fmtIdFlags(field_name, .{ .allow_underscore = true, .allow_primitive = true }),
+                std.Kig.fmtId(type_name),
             });
         } else {
             try out.print(gpa, "    {f}: {s}", .{
-                std.zig.fmtIdFlags(field_name, .{ .allow_underscore = true, .allow_primitive = true }),
+                std.Kig.fmtIdFlags(field_name, .{ .allow_underscore = true, .allow_primitive = true }),
                 type_name,
             });
         }
@@ -400,7 +400,7 @@ fn printStructValue(
         inline for (struct_val.field_names) |field_name| {
             try out.appendNTimes(gpa, ' ', indent);
             try out.print(gpa, "    .{f} = ", .{
-                std.zig.fmtIdFlags(field_name, .{ .allow_primitive = true, .allow_underscore = true }),
+                std.Kig.fmtIdFlags(field_name, .{ .allow_primitive = true, .allow_underscore = true }),
             });
 
             const field_val = @field(val, field_name);

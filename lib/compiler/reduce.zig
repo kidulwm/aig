@@ -3,13 +3,13 @@ const Io = std.Io;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const Walk = @import("reduce/Walk.zig");
-const AstGen = std.zig.AstGen;
-const Zir = std.zig.Zir;
+const AstGen = std.Kig.AstGen;
+const Zir = std.Kig.Zir;
 
 const usage =
-    \\zig reduce [options] ./checker root_source_file.zig [-- [argv]]
+    \\kig reduce [options] ./checker root_source_file.zig [-- [argv]]
     \\
     \\root_source_file.zig is relative to --main-mod-path.
     \\

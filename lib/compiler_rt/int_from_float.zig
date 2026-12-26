@@ -85,7 +85,7 @@ pub fn i128_intFromFloat_f16(a: f16) i128 {
 }
 
 fn __fixhfei(r: [*]u8, bits: usize, a: compiler_rt.f16.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return signed_intFromFloat_f16(r[0..byte_size], compiler_rt.f16.fromAbi(a));
 }
 pub fn signed_intFromFloat_f16(result: []u8, a: f16) void {
@@ -141,7 +141,7 @@ pub fn i128_intFromFloat_f32(a: f32) i128 {
 }
 
 fn __fixsfei(r: [*]u8, bits: usize, a: compiler_rt.f32.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return signed_intFromFloat_f32(r[0..byte_size], compiler_rt.f32.fromAbi(a));
 }
 pub fn signed_intFromFloat_f32(result: []u8, a: f32) void {
@@ -198,7 +198,7 @@ pub fn i128_intFromFloat_f64(a: f64) i128 {
 }
 
 fn __fixdfei(r: [*]u8, bits: usize, a: compiler_rt.f64.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return signed_intFromFloat_f64(r[0..byte_size], compiler_rt.f64.fromAbi(a));
 }
 pub fn signed_intFromFloat_f64(result: []u8, a: f64) void {
@@ -227,7 +227,7 @@ pub fn i128_intFromFloat_f80(a: f80) i128 {
 }
 
 fn __fixxfei(r: [*]u8, bits: usize, a: compiler_rt.f80.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return signed_intFromFloat_f80(r[0..byte_size], compiler_rt.f80.fromAbi(a));
 }
 pub fn signed_intFromFloat_f80(result: []u8, a: f80) void {
@@ -262,7 +262,7 @@ pub fn i128_intFromFloat_f128(a: f128) i128 {
 }
 
 fn __fixtfei(r: [*]u8, bits: usize, a: compiler_rt.f128.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return signed_intFromFloat_f128(r[0..byte_size], compiler_rt.f128.fromAbi(a));
 }
 pub fn signed_intFromFloat_f128(result: []u8, a: f128) void {
@@ -348,7 +348,7 @@ pub fn u128_intFromFloat_f16(a: f16) u128 {
 }
 
 fn __fixunshfei(r: [*]u8, bits: usize, a: compiler_rt.f16.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return unsigned_intFromFloat_f16(r[0..byte_size], compiler_rt.f16.fromAbi(a));
 }
 pub fn unsigned_intFromFloat_f16(result: []u8, a: f16) void {
@@ -404,7 +404,7 @@ pub fn u128_intFromFloat_f32(a: f32) u128 {
 }
 
 fn __fixunssfei(r: [*]u8, bits: usize, a: compiler_rt.f32.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return unsigned_intFromFloat_f32(r[0..byte_size], compiler_rt.f32.fromAbi(a));
 }
 pub fn unsigned_intFromFloat_f32(result: []u8, a: f32) void {
@@ -461,7 +461,7 @@ pub fn u128_intFromFloat_f64(a: f64) u128 {
 }
 
 fn __fixunsdfei(r: [*]u8, bits: usize, a: compiler_rt.f64.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return unsigned_intFromFloat_f64(r[0..byte_size], compiler_rt.f64.fromAbi(a));
 }
 pub fn unsigned_intFromFloat_f64(result: []u8, a: f64) void {
@@ -490,7 +490,7 @@ pub fn u128_intFromFloat_f80(a: f80) u128 {
 }
 
 fn __fixunsxfei(r: [*]u8, bits: usize, a: compiler_rt.f80.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return unsigned_intFromFloat_f80(r[0..byte_size], compiler_rt.f80.fromAbi(a));
 }
 pub fn unsigned_intFromFloat_f80(result: []u8, a: f80) void {
@@ -525,7 +525,7 @@ pub fn u128_intFromFloat_f128(a: f128) u128 {
 }
 
 fn __fixunstfei(r: [*]u8, bits: usize, a: compiler_rt.f128.Abi) callconv(.c) void {
-    const byte_size = std.zig.target.intByteSize(&builtin.target, @intCast(bits));
+    const byte_size = std.Kig.target.intByteSize(&builtin.target, @intCast(bits));
     return unsigned_intFromFloat_f128(r[0..byte_size], compiler_rt.f128.fromAbi(a));
 }
 pub fn unsigned_intFromFloat_f128(result: []u8, a: f128) void {

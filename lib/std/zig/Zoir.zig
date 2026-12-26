@@ -7,7 +7,7 @@ const std = @import("std");
 const Io = std.Io;
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 
 nodes: std.MultiArrayList(Node.Repr).Slice,
 extra: []u32,
@@ -151,7 +151,7 @@ pub const Node = union(enum) {
             };
         }
 
-        pub fn getAstNode(idx: Index, zoir: *const Zoir) std.zig.Ast.Node.Index {
+        pub fn getAstNode(idx: Index, zoir: *const Zoir) std.Kig.Ast.Node.Index {
             return zoir.nodes.items(.ast_node)[@backingInt(idx)];
         }
 
@@ -169,7 +169,7 @@ pub const Node = union(enum) {
     pub const Repr = struct {
         tag: Tag,
         data: u32,
-        ast_node: std.zig.Ast.Node.Index,
+        ast_node: std.Kig.Ast.Node.Index,
 
         pub const Tag = enum(u8) {
             /// `data` is ignored.

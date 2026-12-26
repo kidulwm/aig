@@ -830,7 +830,7 @@ pub const Payload = struct {
 
 /// Converts the nodes into a Zig Ast.
 /// Caller must free the source slice.
-pub fn render(gpa: Allocator, nodes: []const Node) !std.zig.Ast {
+pub fn render(gpa: Allocator, nodes: []const Node) !std.Kig.Ast {
     var ctx: Context = .{
         .gpa = gpa,
     };
@@ -886,17 +886,17 @@ pub fn render(gpa: Allocator, nodes: []const Node) !std.zig.Ast {
     };
 }
 
-const NodeIndex = std.zig.Ast.Node.Index;
-const NodeSubRange = std.zig.Ast.Node.SubRange;
-const TokenIndex = std.zig.Ast.TokenIndex;
-const TokenTag = std.zig.Token.Tag;
+const NodeIndex = std.Kig.Ast.Node.Index;
+const NodeSubRange = std.Kig.Ast.Node.SubRange;
+const TokenIndex = std.Kig.Ast.TokenIndex;
+const TokenTag = std.Kig.Token.Tag;
 
 const Context = struct {
     gpa: Allocator,
     buf: std.ArrayList(u8) = .empty,
-    nodes: std.zig.Ast.NodeList = .empty,
+    nodes: std.Kig.Ast.NodeList = .empty,
     extra_data: std.ArrayList(u32) = .empty,
-    tokens: std.zig.Ast.TokenList = .empty,
+    tokens: std.Kig.Ast.TokenList = .empty,
 
     fn addTokenFmt(c: *Context, tag: TokenTag, comptime format: []const u8, args: anytype) Allocator.Error!TokenIndex {
         const start_index = c.buf.items.len;
@@ -915,9 +915,9 @@ const Context = struct {
     }
 
     fn addIdentifier(c: *Context, bytes: []const u8) Allocator.Error!TokenIndex {
-        if (std.zig.primitives.isPrimitive(bytes))
+        if (std.Kig.primitives.isPrimitive(bytes))
             return c.addTokenFmt(.identifier, "@\"{s}\"", .{bytes});
-        return c.addTokenFmt(.identifier, "{f}", .{std.zig.fmtId(bytes)});
+        return c.addTokenFmt(.identifier, "{f}", .{std.Kig.fmtId(bytes)});
     }
 
     fn listToSpan(c: *Context, list: []const NodeIndex) Allocator.Error!NodeSubRange {
@@ -928,23 +928,23 @@ const Context = struct {
         };
     }
 
-    fn addNode(c: *Context, elem: std.zig.Ast.Node) Allocator.Error!NodeIndex {
+    fn addNode(c: *Context, elem: std.Kig.Ast.Node) Allocator.Error!NodeIndex {
         const result: NodeIndex = @fromBackingInt(@intCast(c.nodes.len));
         try c.nodes.append(c.gpa, elem);
         return result;
     }
 
-    fn addExtra(c: *Context, extra: anytype) Allocator.Error!std.zig.Ast.ExtraIndex {
+    fn addExtra(c: *Context, extra: anytype) Allocator.Error!std.Kig.Ast.ExtraIndex {
         const field_names = comptime std.meta.fieldNames(@TypeOf(extra));
         const field_types = comptime std.meta.fieldTypes(@TypeOf(extra));
         try c.extra_data.ensureUnusedCapacity(c.gpa, field_names.len);
-        const result: std.zig.Ast.ExtraIndex = @fromBackingInt(@intCast(c.extra_data.items.len));
+        const result: std.Kig.Ast.ExtraIndex = @fromBackingInt(@intCast(c.extra_data.items.len));
         inline for (field_names, field_types) |field_name, field_type| {
             const data: u32 = switch (field_type) {
                 NodeIndex,
-                std.zig.Ast.Node.OptionalIndex,
-                std.zig.Ast.OptionalTokenIndex,
-                std.zig.Ast.ExtraIndex,
+                std.Kig.Ast.Node.OptionalIndex,
+                std.Kig.Ast.OptionalTokenIndex,
+                std.Kig.Ast.ExtraIndex,
                 => @backingInt(@field(extra, field_name)),
                 TokenIndex,
                 => @field(extra, field_name),
@@ -1246,7 +1246,7 @@ fn renderNode(c: *Context, node: Node) Allocator.Error!NodeIndex {
                 .main_token = l_bracket,
                 .data = .{ .node_and_extra = .{
                     string,
-                    try c.addExtra(std.zig.Ast.Node.Slice{
+                    try c.addExtra(std.Kig.Ast.Node.Slice{
                         .start = start,
                         .end = end,
                     }),
@@ -1276,7 +1276,7 @@ fn renderNode(c: *Context, node: Node) Allocator.Error!NodeIndex {
 
             const compile_error_tok = try c.addToken(.builtin, "@compileError");
             _ = try c.addToken(.l_paren, "(");
-            const err_msg_tok = try c.addTokenFmt(.string_literal, "\"{f}\"", .{std.zig.fmtString(payload.mangled)});
+            const err_msg_tok = try c.addTokenFmt(.string_literal, "\"{f}\"", .{std.Kig.fmtString(payload.mangled)});
             const err_msg = try c.addNode(.{
                 .tag = .string_literal,
                 .main_token = err_msg_tok,
@@ -1778,7 +1778,7 @@ fn renderNode(c: *Context, node: Node) Allocator.Error!NodeIndex {
                     .main_token = while_tok,
                     .data = .{ .node_and_extra = .{
                         cond,
-                        try c.addExtra(std.zig.Ast.Node.WhileCont{
+                        try c.addExtra(std.Kig.Ast.Node.WhileCont{
                             .cont_expr = cont_expr,
                             .then_expr = body,
                         }),
@@ -1837,7 +1837,7 @@ fn renderNode(c: *Context, node: Node) Allocator.Error!NodeIndex {
                 .main_token = if_tok,
                 .data = .{ .node_and_extra = .{
                     cond,
-                    try c.addExtra(std.zig.Ast.Node.If{
+                    try c.addExtra(std.Kig.Ast.Node.If{
                         .then_expr = then_expr,
                         .else_expr = else_expr,
                     }),
@@ -2235,7 +2235,7 @@ fn renderContainer(c: *Context, node: Node) !NodeIndex {
     defer c.gpa.free(members);
 
     for (payload.fields, 0..) |field, i| {
-        const name_tok = try c.addTokenFmt(.identifier, "{f}", .{std.zig.fmtIdFlags(field.name, .{ .allow_primitive = true })});
+        const name_tok = try c.addTokenFmt(.identifier, "{f}", .{std.Kig.fmtIdFlags(field.name, .{ .allow_primitive = true })});
         _ = try c.addToken(.colon, ":");
         const type_expr = try renderNode(c, field.type);
 
@@ -2263,7 +2263,7 @@ fn renderContainer(c: *Context, node: Node) !NodeIndex {
                     .main_token = name_tok,
                     .data = .{ .node_and_extra = .{
                         type_expr,
-                        try c.addExtra(std.zig.Ast.Node.ContainerField{
+                        try c.addExtra(std.Kig.Ast.Node.ContainerField{
                             .align_expr = align_expr,
                             .value_expr = value_expr,
                         }),
@@ -2332,7 +2332,7 @@ fn renderFieldAccess(c: *Context, lhs: NodeIndex, field_name: []const u8) !NodeI
         .tag = .field_access,
         .main_token = try c.addToken(.period, "."),
         .data = .{ .node_and_token = .{
-            lhs, try c.addTokenFmt(.identifier, "{f}", .{std.zig.fmtIdFlags(field_name, .{ .allow_primitive = true })}),
+            lhs, try c.addTokenFmt(.identifier, "{f}", .{std.Kig.fmtIdFlags(field_name, .{ .allow_primitive = true })}),
         } },
     });
 }
@@ -2413,7 +2413,7 @@ fn renderNullSentinelArrayType(c: *Context, len: u64, elem_type: Node) !NodeInde
         .main_token = l_bracket,
         .data = .{ .node_and_extra = .{
             len_expr,
-            try c.addExtra(std.zig.Ast.Node.ArrayTypeSentinel{
+            try c.addExtra(std.Kig.Ast.Node.ArrayTypeSentinel{
                 .sentinel = sentinel_expr,
                 .elem_type = elem_type_expr,
             }),
@@ -2631,7 +2631,7 @@ fn renderNodeGrouped(c: *Context, node: Node) !NodeIndex {
     }
 }
 
-fn renderPrefixOp(c: *Context, node: Node, tag: std.zig.Ast.Node.Tag, tok_tag: TokenTag, bytes: []const u8) !NodeIndex {
+fn renderPrefixOp(c: *Context, node: Node, tag: std.Kig.Ast.Node.Tag, tok_tag: TokenTag, bytes: []const u8) !NodeIndex {
     const payload = @as(*Payload.UnOp, @alignCast(@fieldParentPtr("base", node.ptr_otherwise))).data;
     return c.addNode(.{
         .tag = tag,
@@ -2642,7 +2642,7 @@ fn renderPrefixOp(c: *Context, node: Node, tag: std.zig.Ast.Node.Tag, tok_tag: T
     });
 }
 
-fn renderBinOpGrouped(c: *Context, node: Node, tag: std.zig.Ast.Node.Tag, tok_tag: TokenTag, bytes: []const u8) !NodeIndex {
+fn renderBinOpGrouped(c: *Context, node: Node, tag: std.Kig.Ast.Node.Tag, tok_tag: TokenTag, bytes: []const u8) !NodeIndex {
     const payload = @as(*Payload.BinOp, @alignCast(@fieldParentPtr("base", node.ptr_otherwise))).data;
     const lhs = try renderNodeGrouped(c, payload.lhs);
     return c.addNode(.{
@@ -2654,7 +2654,7 @@ fn renderBinOpGrouped(c: *Context, node: Node, tag: std.zig.Ast.Node.Tag, tok_ta
     });
 }
 
-fn renderBinOp(c: *Context, node: Node, tag: std.zig.Ast.Node.Tag, tok_tag: TokenTag, bytes: []const u8) !NodeIndex {
+fn renderBinOp(c: *Context, node: Node, tag: std.Kig.Ast.Node.Tag, tok_tag: TokenTag, bytes: []const u8) !NodeIndex {
     const payload = @as(*Payload.BinOp, @alignCast(@fieldParentPtr("base", node.ptr_otherwise))).data;
     const lhs = try renderNode(c, payload.lhs);
     return c.addNode(.{
@@ -2819,7 +2819,7 @@ fn renderVar(c: *Context, node: Node) !NodeIndex {
         _ = try c.addToken(.l_paren, "(");
         const res = try c.addNode(.{
             .tag = .string_literal,
-            .main_token = try c.addTokenFmt(.string_literal, "\"{f}\"", .{std.zig.fmtString(some)}),
+            .main_token = try c.addTokenFmt(.string_literal, "\"{f}\"", .{std.Kig.fmtString(some)}),
             .data = undefined,
         });
         _ = try c.addToken(.r_paren, ")");
@@ -2837,7 +2837,7 @@ fn renderVar(c: *Context, node: Node) !NodeIndex {
             .tag = .global_var_decl,
             .main_token = mut_tok,
             .data = .{ .extra_and_opt_node = .{
-                try c.addExtra(std.zig.Ast.Node.GlobalVarDecl{
+                try c.addExtra(std.Kig.Ast.Node.GlobalVarDecl{
                     .type_node = type_node.toOptional(),
                     .align_node = .fromOptional(align_node_opt),
                     .section_node = section_node.toOptional(),
@@ -2852,7 +2852,7 @@ fn renderVar(c: *Context, node: Node) !NodeIndex {
                 .tag = .local_var_decl,
                 .main_token = mut_tok,
                 .data = .{ .extra_and_opt_node = .{
-                    try c.addExtra(std.zig.Ast.Node.LocalVarDecl{
+                    try c.addExtra(std.Kig.Ast.Node.LocalVarDecl{
                         .type_node = type_node,
                         .align_node = align_node,
                     }),
@@ -2905,7 +2905,7 @@ fn renderFunc(c: *Context, node: Node) !NodeIndex {
         _ = try c.addToken(.l_paren, "(");
         const res = try c.addNode(.{
             .tag = .string_literal,
-            .main_token = try c.addTokenFmt(.string_literal, "\"{f}\"", .{std.zig.fmtString(some)}),
+            .main_token = try c.addTokenFmt(.string_literal, "\"{f}\"", .{std.Kig.fmtString(some)}),
             .data = undefined,
         });
         _ = try c.addToken(.r_paren, ")");
@@ -3000,7 +3000,7 @@ fn renderFunc(c: *Context, node: Node) !NodeIndex {
                 .main_token = fn_token,
                 .data = .{
                     .extra_and_opt_node = .{
-                        try c.addExtra(std.zig.Ast.Node.FnProtoOne{
+                        try c.addExtra(std.Kig.Ast.Node.FnProtoOne{
                             .param = if (params.items.len == 1) params.items[0].toOptional() else .none,
                             .align_expr = .fromOptional(align_expr_opt),
                             .addrspace_expr = .none, // TODO
@@ -3017,7 +3017,7 @@ fn renderFunc(c: *Context, node: Node) !NodeIndex {
                 .main_token = fn_token,
                 .data = .{
                     .extra_and_opt_node = .{
-                        try c.addExtra(std.zig.Ast.Node.FnProto{
+                        try c.addExtra(std.Kig.Ast.Node.FnProto{
                             .params_start = span.start,
                             .params_end = span.end,
                             .align_expr = .fromOptional(align_expr_opt),

@@ -46,7 +46,7 @@ pub fn make(
         const arg_path = try maker.resolveLazyPath(arena, lazy_path, step_index);
         _ = try man.addInputPath(arg_path, .{});
         try args_bytes.print(arena, "pub const {f}: []const u8 = \"{f}\";\n", .{
-            std.zig.fmtId(name), arg_path.fmtEscapeString(),
+            std.Kig.fmtId(name), arg_path.fmtEscapeString(),
         });
     }
 
@@ -59,7 +59,7 @@ pub fn make(
             .handle = .{ .dir = null },
         });
         try args_bytes.print(arena, "pub const {f}: []const u8 = \"{f}\";\n", .{
-            std.zig.fmtId(name), arg_path.fmtEscapeString(),
+            std.Kig.fmtId(name), arg_path.fmtEscapeString(),
         });
     }
 
@@ -68,7 +68,7 @@ pub fn make(
         const lazy_path = arg.path.get(conf);
         const arg_path = try maker.resolveLazyPath(arena, lazy_path, step_index);
         try args_bytes.print(arena, "pub const {f}: []const u8 = \"{f}\";\n", .{
-            std.zig.fmtId(name), arg_path.fmtEscapeString(),
+            std.Kig.fmtId(name), arg_path.fmtEscapeString(),
         });
     }
 

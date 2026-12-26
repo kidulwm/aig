@@ -296,7 +296,7 @@ pub const want_sparc32_abi = builtin.cpu.arch == .sparc;
 
 /// For operations converting between `f16` and another floating point type.
 pub fn f16Conv(comptime OtherType: type) type {
-    switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 16)) {
+    switch (std.Kig.target.compilerRtFloatAbi(&builtin.target, 16)) {
         .hard => {},
         .soft => return softFloatAbi(f16),
     }
@@ -309,19 +309,19 @@ pub fn f16Conv(comptime OtherType: type) type {
     };
     return hardFloatAbi(f16);
 }
-pub const @"f16" = switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 16)) {
+pub const @"f16" = switch (std.Kig.target.compilerRtFloatAbi(&builtin.target, 16)) {
     .hard => hardFloatAbi(f16),
     .soft => softFloatAbi(f16),
 };
-pub const @"f32" = switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 32)) {
+pub const @"f32" = switch (std.Kig.target.compilerRtFloatAbi(&builtin.target, 32)) {
     .hard => hardFloatAbi(f32),
     .soft => softFloatAbi(f32),
 };
-pub const @"f64" = switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 64)) {
+pub const @"f64" = switch (std.Kig.target.compilerRtFloatAbi(&builtin.target, 64)) {
     .hard => hardFloatAbi(f64),
     .soft => softFloatAbi(f64),
 };
-pub const @"f80" = switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 80)) {
+pub const @"f80" = switch (std.Kig.target.compilerRtFloatAbi(&builtin.target, 80)) {
     .hard => hardFloatAbi(f80),
     .soft => struct {
         pub const Abi = extern struct { mantissa: u64, exponent: u16 };
@@ -337,7 +337,7 @@ pub const @"f80" = switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 80
         pub const complex = complexAbi(f80, @This());
     },
 };
-pub const @"f128" = switch (std.zig.target.compilerRtFloatAbi(&builtin.target, 128)) {
+pub const @"f128" = switch (std.Kig.target.compilerRtFloatAbi(&builtin.target, 128)) {
     .hard => hardFloatAbi(f128),
     .soft => struct {
         pub const Abi = switch (builtin.cpu.arch.endian()) {

@@ -466,7 +466,7 @@ fn appendIdentStr(zg: *ZonGen, ident_token: Ast.TokenIndex) error{ OutOfMemory, 
     const result = r: {
         var aw: Writer.Allocating = .fromArrayList(gpa, &zg.string_bytes);
         defer zg.string_bytes = aw.toArrayList();
-        break :r std.zig.string_literal.parseWrite(&aw.writer, raw_string) catch |err| switch (err) {
+        break :r std.Kig.string_literal.parseWrite(&aw.writer, raw_string) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
         };
     };
@@ -518,12 +518,12 @@ pub fn parseStrLit(
     tree: *const Ast,
     node: Ast.Node.Index,
     writer: *Writer,
-) Writer.Error!std.zig.string_literal.Result {
+) Writer.Error!std.Kig.string_literal.Result {
     switch (tree.nodeTag(node)) {
         .string_literal => {
             const token = tree.nodeMainToken(node);
             const raw_string = tree.tokenSlice(token);
-            return std.zig.string_literal.parseWrite(writer, raw_string);
+            return std.Kig.string_literal.parseWrite(writer, raw_string);
         },
         .multiline_string_literal => {
             const first_tok, const last_tok = tree.nodeData(node).token_and_token;
@@ -622,7 +622,7 @@ fn numberLiteral(zg: *ZonGen, num_node: Ast.Node.Index, src_node: Ast.Node.Index
     const num_token = tree.nodeMainToken(num_node);
     const num_bytes = tree.tokenSlice(num_token);
 
-    switch (std.zig.parseNumberLiteral(num_bytes)) {
+    switch (std.Kig.parseNumberLiteral(num_bytes)) {
         .int => |unsigned_num| {
             if (unsigned_num == 0 and sign == .negative) {
                 try zg.addErrorTokNotes(num_token, "integer literal '-0' is ambiguous", .{}, &.{
@@ -726,7 +726,7 @@ fn charLiteral(zg: *ZonGen, node: Ast.Node.Index, dest_node: Zoir.Node.Index) !v
     assert(tree.nodeTag(node) == .char_literal);
     const main_token = tree.nodeMainToken(node);
     const slice = tree.tokenSlice(main_token);
-    switch (std.zig.parseCharLiteral(slice)) {
+    switch (std.Kig.parseCharLiteral(slice)) {
         .success => |codepoint| zg.setNode(dest_node, .{
             .tag = .char_literal,
             .data = codepoint,
@@ -768,7 +768,7 @@ fn setNode(zg: *ZonGen, dest: Zoir.Node.Index, repr: Zoir.Node.Repr) void {
 
 fn lowerStrLitError(
     zg: *ZonGen,
-    err: std.zig.string_literal.Error,
+    err: std.Kig.string_literal.Error,
     token: Ast.TokenIndex,
     raw_string: []const u8,
     offset: u32,
@@ -776,7 +776,7 @@ fn lowerStrLitError(
     return ZonGen.addErrorTokOff(zg, token, @intCast(offset + err.offset()), "{f}", .{err.fmt(raw_string)});
 }
 
-fn lowerNumberError(zg: *ZonGen, err: std.zig.number_literal.Error, token: Ast.TokenIndex, bytes: []const u8) Allocator.Error!void {
+fn lowerNumberError(zg: *ZonGen, err: std.Kig.number_literal.Error, token: Ast.TokenIndex, bytes: []const u8) Allocator.Error!void {
     const is_float = std.mem.findScalar(u8, bytes, '.') != null;
     switch (err) {
         .leading_zero => if (is_float) {

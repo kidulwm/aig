@@ -4782,7 +4782,8 @@ fn docsCopyModule(
             .file => {
                 if (!std.mem.endsWith(u8, entry.basename, ".zig") and
                     !std.mem.endsWith(u8, entry.basename, ".kig") and
-                    !std.mem.endsWith(u8, entry.basename, ".aig")) continue;
+                    !std.mem.endsWith(u8, entry.basename, ".aig") and
+                    !std.mem.endsWith(u8, entry.basename, ".gsi")) continue;
                 if (std.mem.eql(u8, entry.basename, "test.zig")) continue;
                 if (std.mem.endsWith(u8, entry.basename, "_test.zig")) continue;
             },
@@ -7183,9 +7184,12 @@ pub fn classifyFileExt(filename: []const u8) FileExt {
         return .assembly_with_cpp;
     } else if (mem.endsWith(u8, filename, ".zig")) {
         return .zig;
-    } else if (mem.endsWith(u8, filename, ".kig") or mem.endsWith(u8, filename, ".aig")) {
-        // AIg: our own sources carry the fork's extension. The language, the grammar and the codegen
+    } else if (mem.endsWith(u8, filename, ".kig") or mem.endsWith(u8, filename, ".aig") or
+        mem.endsWith(u8, filename, ".gsi"))
+    {
+        // GSI: our own sources carry the house's extension. The language, the grammar and the codegen
         // are Zig's; only the name on the file changes, so the frontend treats it as a Zig source.
+        // .kig and .aig stay accepted so a tree swept under an older name still builds.
         return .zig;
     } else if (hasStaticLibraryExt(filename)) {
         return .static_library;

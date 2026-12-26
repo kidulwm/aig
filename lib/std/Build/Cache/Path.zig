@@ -152,11 +152,11 @@ pub fn fmtEscapeString(path: Path) std.fmt.Alt(Path, formatEscapeString) {
 
 pub fn formatEscapeString(path: Path, writer: *Io.Writer) Io.Writer.Error!void {
     if (path.root_dir.path) |p| {
-        try std.zig.stringEscape(p, writer);
-        if (path.sub_path.len > 0) try std.zig.stringEscape(Io.Dir.path.sep_str, writer);
+        try std.Kig.stringEscape(p, writer);
+        if (path.sub_path.len > 0) try std.Kig.stringEscape(Io.Dir.path.sep_str, writer);
     }
     if (path.sub_path.len > 0) {
-        try std.zig.stringEscape(path.sub_path, writer);
+        try std.Kig.stringEscape(path.sub_path, writer);
     }
 }
 
@@ -168,11 +168,11 @@ pub fn fmtEscapeChar(path: Path) std.fmt.Alt(Path, formatEscapeChar) {
 /// Deprecated, use double quoted escape to print paths.
 pub fn formatEscapeChar(path: Path, writer: *Io.Writer) Io.Writer.Error!void {
     if (path.root_dir.path) |p| {
-        for (p) |byte| try std.zig.charEscape(byte, writer);
+        for (p) |byte| try std.Kig.charEscape(byte, writer);
         if (path.sub_path.len > 0) try writer.writeByte(Io.Dir.path.sep);
     }
     if (path.sub_path.len > 0) {
-        for (path.sub_path) |byte| try std.zig.charEscape(byte, writer);
+        for (path.sub_path) |byte| try std.Kig.charEscape(byte, writer);
     }
 }
 

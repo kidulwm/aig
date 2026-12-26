@@ -593,7 +593,7 @@ pub const TmpDir = struct {
     const sub_path_len = std.base64.url_safe.Encoder.calcSize(random_bytes_count);
 
     /// Deprecated.
-    pub const parent_dir_path: []const u8 = ".zig-cache" ++ std.fs.path.sep_str ++ "tmp";
+    pub const parent_dir_path: []const u8 = ".kig-cache" ++ std.fs.path.sep_str ++ "tmp";
 
     pub fn cleanup(self: *TmpDir) void {
         self.dir.close(io);
@@ -611,11 +611,11 @@ pub fn tmpDir(opts: Io.Dir.OpenOptions) TmpDir {
     _ = std.base64.url_safe.Encoder.encode(&sub_path, &random_bytes);
 
     const cwd = Io.Dir.cwd();
-    var cache_dir = cwd.createDirPathOpen(io, ".zig-cache", .{}) catch
-        @panic("unable to make tmp dir for testing: unable to make and open .zig-cache dir");
+    var cache_dir = cwd.createDirPathOpen(io, ".kig-cache", .{}) catch
+        @panic("unable to make tmp dir for testing: unable to make and open .kig-cache dir");
     defer cache_dir.close(io);
     const parent_dir = cache_dir.createDirPathOpen(io, "tmp", .{}) catch
-        @panic("unable to make tmp dir for testing: unable to make and open .zig-cache/tmp dir");
+        @panic("unable to make tmp dir for testing: unable to make and open .kig-cache/tmp dir");
     const dir = parent_dir.createDirPathOpen(io, &sub_path, .{ .open_options = opts }) catch
         @panic("unable to make tmp dir for testing: unable to make and open the tmp dir");
 

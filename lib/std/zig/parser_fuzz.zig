@@ -4,7 +4,7 @@ const Smith = std.testing.Smith;
 
 const oracle = @import("parser_generated_oracle.zig");
 
-test "fuzz std.zig.Ast.parse() against generated oracle" {
+test "fuzz std.Kig.Ast.parse() against generated oracle" {
     try std.testing.fuzz({}, fuzzAgainstOracle, .{});
 }
 
@@ -168,16 +168,16 @@ fn checkAgainstOracle(source: [:0]const u8) !void {
     // Consider the case where there is a parse error right at the beginning of the file,
     // followed by a valid declaration with a million nested parens. The oracle will not
     // skip this input due to the max depth being exceeded since the oracle hits a parse
-    // error right away and does no recovery. However, std.zig.Ast.parse() does recovery
+    // error right away and does no recovery. However, std.Kig.Ast.parse() does recovery
     // by default and will hit a stack overflow rather than returning after the parser error.
     // Stack overflows are not interesting and we do not want the fuzzer to be able to find them.
-    const ast = try std.zig.Ast.parse(fba.allocator(), source, .{ .recover = false });
+    const ast = try std.Kig.Ast.parse(fba.allocator(), source, .{ .recover = false });
 
     errdefer logBadSource(source, ast);
     try std.testing.expectEqual(expected, ast.errors.len == 0);
 }
 
-fn logBadSource(source: []const u8, ast: std.zig.Ast) void {
+fn logBadSource(source: []const u8, ast: std.Kig.Ast) void {
     @disableInstrumentation();
     var buf: [256]u8 = undefined;
     const ls = std.debug.lockStderr(&buf);
@@ -185,7 +185,7 @@ fn logBadSource(source: []const u8, ast: std.zig.Ast) void {
     logBadSourceInner(source, ls.terminal(), ast) catch {};
 }
 
-fn logBadSourceInner(source: []const u8, t: std.Io.Terminal, ast: std.zig.Ast) std.Io.Writer.Error!void {
+fn logBadSourceInner(source: []const u8, t: std.Io.Terminal, ast: std.Kig.Ast) std.Io.Writer.Error!void {
     @disableInstrumentation();
     try logSourceInner(source, t);
     const w = t.writer;

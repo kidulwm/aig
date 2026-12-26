@@ -23,7 +23,7 @@ while IFS=$'\t' read -r status path; do
     say FAIL BIG-FILE "$path ($((size/1048576)) MiB)"
   fi
   case "$path" in
-    *.zig-cache/*|.zig-cache/*|*zig-out/*|kig-out/*|.hermes/*|node_modules/*|*.o|*.a|*.so|*.rlib|*.iso|*.img|*.qcow2|*.tar.gz|*.zip|*.pdf)
+    *.zig-cache/*|.zig-cache/*|*.kig-cache/*|.kig-cache/*|*zig-out/*|kig-out/*|.hermes/*|node_modules/*|*.o|*.a|*.so|*.rlib|*.iso|*.img|*.qcow2|*.tar.gz|*.zip|*.pdf)
       say FAIL BAD-PATH "$path";;
   esac
 done < <(git diff --name-status "$RANGE" 2>/dev/null | awk -F'\t' '{print $1"\t"$2}')

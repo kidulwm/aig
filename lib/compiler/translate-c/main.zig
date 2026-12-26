@@ -5,7 +5,7 @@ const Allocator = std.mem.Allocator;
 const process = std.process;
 const fatal = std.process.fatal;
 const Io = std.Io;
-const PkgConfig = std.zig.PkgConfig;
+const PkgConfig = std.Kig.PkgConfig;
 
 const aro = @import("aro");
 const compiler_util = @import("../util.zig");
@@ -25,8 +25,8 @@ pub fn main(init: process.Init) !void {
         zig_integration = true;
     }
 
-    const NO_COLOR = std.zig.EnvVar.NO_COLOR.isSet(environ_map);
-    const CLICOLOR_FORCE = std.zig.EnvVar.CLICOLOR_FORCE.isSet(environ_map);
+    const NO_COLOR = std.Kig.EnvVar.NO_COLOR.isSet(environ_map);
+    const CLICOLOR_FORCE = std.Kig.EnvVar.CLICOLOR_FORCE.isSet(environ_map);
 
     var stderr_buf: [1024]u8 = undefined;
     var stderr = Io.File.stderr().writer(io, &stderr_buf);
@@ -82,7 +82,7 @@ fn serveErrorBundle(arena: std.mem.Allocator, io: Io, diagnostics: *const aro.Di
     );
     var stdout_buffer: [1024]u8 = undefined;
     var stdout_writer = Io.File.stdout().writer(io, &stdout_buffer);
-    var server: std.zig.Server = .{
+    var server: std.Kig.Server = .{
         .out = &stdout_writer.interface,
         .in = undefined,
     };
@@ -190,7 +190,7 @@ fn translate(
             }
             strict_flex_arrays = @fromBackingInt(@intCast(rest[0] - '0'));
         } else if (mem.cutPrefix(u8, arg, "--target=")) |rest| {
-            target_query = std.zig.parseTargetQueryOrReportFatalError(arena, .{
+            target_query = std.Kig.parseTargetQueryOrReportFatalError(arena, .{
                 .arch_os_abi = rest,
             });
             try aro_args.append(arena, arg);
@@ -259,7 +259,7 @@ fn translate(
         },
     }
 
-    const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+    const target = std.Kig.resolveTargetQueryOrFatal(io, target_query);
 
     if (link_libc) {
         if (target.isGnuLibC()) {
@@ -332,11 +332,11 @@ fn translate(
     const is_native_os = target_query.isNativeOs();
     const is_native_abi = target_query.isNativeAbi();
     const libc_installation = if (libc_paths_file) |libc_file|
-        std.zig.LibCInstallation.parse(arena, io, libc_file, &target) catch |err| fatal("failed to parse '{s}': {t}", .{ libc_file, err })
+        std.Kig.LibCInstallation.parse(arena, io, libc_file, &target) catch |err| fatal("failed to parse '{s}': {t}", .{ libc_file, err })
     else
         null;
 
-    const libc_dirs = std.zig.LibCDirs.detect(
+    const libc_dirs = std.Kig.LibCDirs.detect(
         arena,
         io,
         .initCwd(zig_lib_path),
@@ -356,8 +356,8 @@ fn translate(
         aro_args.appendAssumeCapacity(include_dir);
     }
 
-    const native_paths: ?std.zig.system.NativePaths = if (is_native_os and is_native_abi) p: {
-        const native_paths = std.zig.system.NativePaths.detect(arena, io, &target, environ_map) catch |err|
+    const native_paths: ?std.Kig.system.NativePaths = if (is_native_os and is_native_abi) p: {
+        const native_paths = std.Kig.system.NativePaths.detect(arena, io, &target, environ_map) catch |err|
             fatal("unable to detect native system paths: {t}", .{err});
         for (native_paths.warnings.items) |warning| {
             std.log.warn("{s}", .{warning});
@@ -612,7 +612,7 @@ fn runPkgConfig(
     };
 
     const lib_name = system_lib.name;
-    const pkg_config_exe = std.zig.PkgConfig.exe(environ_map);
+    const pkg_config_exe = std.Kig.PkgConfig.exe(environ_map);
     const found_index = pc.find(lib_name) orelse {
         if (force) fatal("{s}: package not found: {s}", .{ pkg_config_exe, lib_name });
         return;

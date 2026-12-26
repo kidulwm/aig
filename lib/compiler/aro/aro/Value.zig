@@ -79,7 +79,7 @@ test "minUnsignedBits" {
     var comp = try Compilation.init(.testing);
     defer comp.deinit();
     const target_query = try std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-gnu" });
-    comp.target = .fromZigTarget(try std.zig.system.resolveTargetQuery(std.testing.io, target_query));
+    comp.target = .fromZigTarget(try std.Kig.system.resolveTargetQuery(std.testing.io, target_query));
 
     try Test.checkIntBits(&comp, 0, 0);
     try Test.checkIntBits(&comp, 1, 1);
@@ -114,7 +114,7 @@ test "minSignedBits" {
     var comp = try Compilation.init(.testing);
     defer comp.deinit();
     const target_query = try std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-gnu" });
-    comp.target = .fromZigTarget(try std.zig.system.resolveTargetQuery(std.testing.io, target_query));
+    comp.target = .fromZigTarget(try std.Kig.system.resolveTargetQuery(std.testing.io, target_query));
 
     try Test.checkIntBits(&comp, -1, 1);
     try Test.checkIntBits(&comp, -2, 2);
@@ -1130,7 +1130,7 @@ pub fn printString(bytes: []const u8, qt: QualType, comp: *const Compilation, w:
     const size: Compilation.CharUnitSize = @fromBackingInt(@intCast(qt.childType(comp).sizeof(comp)));
     const without_null = bytes[0 .. bytes.len - @backingInt(size)];
     switch (size) {
-        .@"1" => try std.zig.stringEscape(without_null, w),
+        .@"1" => try std.Kig.stringEscape(without_null, w),
         .@"2" => {
             var items: [2]u16 = undefined;
             var i: usize = 0;

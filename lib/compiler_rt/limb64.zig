@@ -29,7 +29,7 @@ fn usedLimbCount(bits: u16) u16 {
 }
 
 fn limbCount(bits: u16) u16 {
-    return @divExact(std.zig.target.intByteSize(&builtin.target, bits), 8);
+    return @divExact(std.Kig.target.intByteSize(&builtin.target, bits), 8);
 }
 
 fn varLimbs(ptr: [*]u64, bits: u16) []u64 {

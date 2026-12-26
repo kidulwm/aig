@@ -987,7 +987,7 @@ fn spawnCompiler(
         "-target",
         target.triple,
         "--cache-dir",
-        ".zig-cache",
+        ".kig-cache",
     });
     switch (target.mode) {
         .whole => {},
@@ -1167,7 +1167,7 @@ const Compiler = struct {
         const io = runner.io;
         const target = &comp.target.resolved;
         const config = &comp.config.?;
-        const out_dir = ".zig-cache" ++ std.Io.Dir.path.sep_str ++
+        const out_dir = ".kig-cache" ++ std.Io.Dir.path.sep_str ++
             "o" ++ std.Io.Dir.path.sep_str ++ std.Build.Cache.binToHex(digest.*);
         const out_path = try std.Io.Dir.path.join(arena, &.{ out_dir, comp.out_name });
         const bin_path = switch (comp.target.backend.?) {
@@ -1380,7 +1380,7 @@ const Compiler = struct {
                 _ = body_r.takeStruct(std.zig.Server.Message.EmitDigest, .little) catch unreachable;
                 const digest = body_r.takeArray(std.Build.Cache.bin_digest_len) catch unreachable;
 
-                const out_dir = ".zig-cache" ++ std.Io.Dir.path.sep_str ++
+                const out_dir = ".kig-cache" ++ std.Io.Dir.path.sep_str ++
                     "o" ++ std.Io.Dir.path.sep_str ++ std.Build.Cache.binToHex(digest.*);
                 out_path = try std.Io.Dir.path.join(arena, &.{ out_dir, comp.out_name });
             },

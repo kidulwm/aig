@@ -217,7 +217,7 @@ fn rebuildTestsWorkerRunFallible(
         error.MakeFailed => return,
         else => |other| return other,
     };
-    const compile_filename = try std.zig.binNameAlloc(gpa, .{
+    const compile_filename = try std.Kig.binNameAlloc(gpa, .{
         .root_name = conf_comp.root_name.slice(conf),
         .cpu_arch = target.flags.cpu_arch.unwrap().?,
         .os_tag = target.flags.os_tag.unwrap().?,

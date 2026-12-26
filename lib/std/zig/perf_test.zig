@@ -1,7 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
-const Tokenizer = std.zig.Tokenizer;
+const Tokenizer = std.Kig.Tokenizer;
 const fmtIntSizeBin = std.fmt.fmtIntSizeBin;
 
 const source = @embedFile("../os.zig");
@@ -32,6 +32,6 @@ pub fn main() !void {
 fn testOnce() usize {
     var fixed_buf_alloc = std.heap.FixedBufferAllocator.init(&fixed_buffer_mem);
     const allocator = fixed_buf_alloc.allocator();
-    _ = std.zig.Ast.parse(allocator, source, .{}) catch @panic("parse failure");
+    _ = std.Kig.Ast.parse(allocator, source, .{}) catch @panic("parse failure");
     return fixed_buf_alloc.end_index;
 }

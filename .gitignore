@@ -10,6 +10,7 @@
 # -andrewrk
 
 .zig-cache/
+.kig-cache/
 zig-out/
 /release/
 /debug/

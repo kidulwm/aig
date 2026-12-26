@@ -4,18 +4,18 @@
 //! If your data is already available in tree form, consider `fromZoir`/`fromZoir`.
 //!
 //! To parse into an existing value, see the `updateFrom*` variants. For lower level control over
-//! parsing, see `std.zig.ZonGen`. For importing ZON at compile time, use `@import`.
+//! parsing, see `std.Kig.ZonGen`. For importing ZON at compile time, use `@import`.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
-const Ast = std.zig.Ast;
-const Zoir = std.zig.Zoir;
-const ZonGen = std.zig.ZonGen;
-const TokenIndex = std.zig.Ast.TokenIndex;
-const Base = std.zig.number_literal.Base;
-const StrLitErr = std.zig.string_literal.Error;
-const NumberLiteralError = std.zig.number_literal.Error;
+const Ast = std.Kig.Ast;
+const Zoir = std.Kig.Zoir;
+const ZonGen = std.Kig.ZonGen;
+const TokenIndex = std.Kig.Ast.TokenIndex;
+const Base = std.Kig.number_literal.Base;
+const StrLitErr = std.Kig.string_literal.Error;
+const NumberLiteralError = std.Kig.number_literal.Error;
 const assert = std.debug.assert;
 const ArrayList = std.ArrayList;
 const ArenaAllocator = std.heap.ArenaAllocator;
@@ -359,7 +359,7 @@ fn fromSliceInner(
     var errors: std.ArrayList(Diagnostics.Error) = .empty;
     defer options.diagnostics.* = .{ .errors = errors.items };
 
-    var ast = try std.zig.Ast.parse(options.gpa, options.source, .{ .mode = .zon });
+    var ast = try std.Kig.Ast.parse(options.gpa, options.source, .{ .mode = .zon });
     defer ast.deinit(options.gpa);
 
     var zoir = try ZonGen.generate(options.gpa, ast, .{ .parse_str_lits = false });
@@ -1170,7 +1170,7 @@ const Parser = struct {
                     aw.writer.writeAll("supported: ") catch return error.OutOfMemory;
                     inline for (info.field_names, 0..) |field_name, i| {
                         if (i != 0) aw.writer.writeAll(", ") catch return error.OutOfMemory;
-                        aw.writer.print("'{f}'", .{std.zig.fmtIdFlags(field_name, .{
+                        aw.writer.print("'{f}'", .{std.Kig.fmtIdFlags(field_name, .{
                             .allow_primitive = true,
                             .allow_underscore = true,
                         })}) catch return error.OutOfMemory;
@@ -2561,7 +2561,7 @@ test "std.zon string literal" {
     // Passing string literal to a array
     {
         {
-            var ast = try std.zig.Ast.parse(gpa, "\"abcd\"", .{ .mode = .zon });
+            var ast = try std.Kig.Ast.parse(gpa, "\"abcd\"", .{ .mode = .zon });
             defer ast.deinit(gpa);
             var zoir = try ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
             defer zoir.deinit(gpa);
@@ -4454,7 +4454,7 @@ test "std.zon stop on node" {
             y: f32,
         };
 
-        var ast = try std.zig.Ast.parse(gpa, ".{ .x = 1.5, .y = 2.5 }", .{ .mode = .zon });
+        var ast = try std.Kig.Ast.parse(gpa, ".{ .x = 1.5, .y = 2.5 }", .{ .mode = .zon });
         defer ast.deinit(gpa);
 
         var zoir = try ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
@@ -4472,7 +4472,7 @@ test "std.zon stop on node" {
     }
 
     {
-        var ast = try std.zig.Ast.parse(gpa, "1.23", .{ .mode = .zon });
+        var ast = try std.Kig.Ast.parse(gpa, "1.23", .{ .mode = .zon });
         defer ast.deinit(gpa);
 
         var zoir = try ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
@@ -4507,7 +4507,7 @@ test "std.zon no alloc" {
 
     const Nested = struct { u8, u8, struct { u8, u8 } };
 
-    var ast = try std.zig.Ast.parse(gpa, ".{ 1, 2, .{ 3, 4 } }", .{ .mode = .zon });
+    var ast = try std.Kig.Ast.parse(gpa, ".{ 1, 2, .{ 3, 4 } }", .{ .mode = .zon });
     defer ast.deinit(gpa);
 
     var zoir = try ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
@@ -4863,7 +4863,7 @@ test "std.zon variants" {
 
     // Update
     {
-        var ast = try std.zig.Ast.parse(gpa, ".{ .a = 100 }", .{ .mode = .zon });
+        var ast = try std.Kig.Ast.parse(gpa, ".{ .a = 100 }", .{ .mode = .zon });
         defer ast.deinit(gpa);
         const zoir = try ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
         defer zoir.deinit(gpa);
@@ -4907,7 +4907,7 @@ test "std.zon variants" {
 
     // From
     {
-        var ast = try std.zig.Ast.parse(gpa, ".{ .a = 100, .b = 20 }", .{ .mode = .zon });
+        var ast = try std.Kig.Ast.parse(gpa, ".{ .a = 100, .b = 20 }", .{ .mode = .zon });
         defer ast.deinit(gpa);
         const zoir = try ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
         defer zoir.deinit(gpa);

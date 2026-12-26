@@ -198,7 +198,7 @@ pub const HashHelper = struct {
                     .none => {},
                 }
             },
-            std.zig.BuildId => switch (x) {
+            std.Kig.BuildId => switch (x) {
                 .none, .fast, .uuid, .sha1, .md5 => hh.add(std.meta.activeTag(x)),
                 .hexstring => |hex_string| hh.addBytes(hex_string.toSlice()),
             },
@@ -2129,7 +2129,7 @@ pub const Manifest = struct {
     }
 
     pub fn populateFileSystemInputs(man: *const Manifest, buf: *std.ArrayList(u8)) Allocator.Error!void {
-        assert(@typeInfo(std.zig.Server.Message.PathPrefix).@"enum".field_names.len == man.cache.prefixes_len);
+        assert(@typeInfo(std.Kig.Server.Message.PathPrefix).@"enum".field_names.len == man.cache.prefixes_len);
         buf.clearRetainingCapacity();
         const gpa = man.cache.gpa;
         const files = man.files.keys();
@@ -2157,7 +2157,7 @@ pub const Manifest = struct {
         const gpa = m.cache.gpa;
         assert(m.manifest_file != null);
         transitionToMissDiscovered(m);
-        assert(@typeInfo(std.zig.Server.Message.PathPrefix).@"enum".field_names.len == discovered.cache.prefixes_len);
+        assert(@typeInfo(std.Kig.Server.Message.PathPrefix).@"enum".field_names.len == discovered.cache.prefixes_len);
         assert(discovered.cache.prefixes_len == 5);
 
         const discovered_files = discovered.files.keys();

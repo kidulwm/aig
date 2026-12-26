@@ -2,7 +2,7 @@
 const AstGen = @This();
 
 const std = @import("std");
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
@@ -10,11 +10,11 @@ const ArrayList = std.ArrayList;
 const StringIndexAdapter = std.hash_map.StringIndexAdapter;
 const StringIndexContext = std.hash_map.StringIndexContext;
 
-const isPrimitive = std.zig.primitives.isPrimitive;
+const isPrimitive = std.Kig.primitives.isPrimitive;
 
-const Zir = std.zig.Zir;
-const BuiltinFn = std.zig.BuiltinFn;
-const AstRlAnnotate = std.zig.AstRlAnnotate;
+const Zir = std.Kig.Zir;
+const BuiltinFn = std.Kig.BuiltinFn;
+const AstRlAnnotate = std.Kig.AstRlAnnotate;
 
 gpa: Allocator,
 tree: *const Ast,
@@ -69,7 +69,7 @@ ref_table: std.AutoHashMapUnmanaged(Zir.Inst.Index, Zir.Inst.Index) = .empty,
 /// Any information which should trigger invalidation of incremental compilation
 /// data should be used to update this hasher. The result is the final source
 /// hash of the enclosing declaration/etc.
-src_hasher: std.zig.SrcHasher,
+src_hasher: std.Kig.SrcHasher,
 
 const InnerError = error{ OutOfMemory, AnalysisFail };
 
@@ -97,7 +97,7 @@ fn setExtra(astgen: *AstGen, index: usize, extra: anytype) void {
             Zir.Inst.Ref,
             Zir.Inst.Index,
             Zir.Inst.Declaration.Name,
-            std.zig.SimpleComptimeReason,
+            std.Kig.SimpleComptimeReason,
             Zir.NullTerminatedString,
             // Ast.TokenIndex is missing because it is a u32.
             Ast.OptionalTokenIndex,
@@ -429,7 +429,7 @@ fn reachableExprComptime(
     node: Ast.Node.Index,
     reachable_node: Ast.Node.Index,
     /// If `null`, the expression is not evaluated in a comptime context.
-    comptime_reason: ?std.zig.SimpleComptimeReason,
+    comptime_reason: ?std.Kig.SimpleComptimeReason,
 ) InnerError!Zir.Inst.Ref {
     const result_inst = if (comptime_reason) |r|
         try comptimeExpr(gz, scope, ri, node, r)
@@ -1985,7 +1985,7 @@ fn comptimeExpr(
     scope: *Scope,
     ri: ResultInfo,
     node: Ast.Node.Index,
-    reason: std.zig.SimpleComptimeReason,
+    reason: std.Kig.SimpleComptimeReason,
 ) InnerError!Zir.Inst.Ref {
     return comptimeExpr2(gz, scope, ri, node, node, reason);
 }
@@ -1998,7 +1998,7 @@ fn comptimeExpr2(
     ri: ResultInfo,
     node: Ast.Node.Index,
     src_node: Ast.Node.Index,
-    reason: std.zig.SimpleComptimeReason,
+    reason: std.Kig.SimpleComptimeReason,
 ) InnerError!Zir.Inst.Ref {
     if (gz.is_comptime) {
         // No need to change anything!
@@ -3977,7 +3977,7 @@ fn fnDecl(
 
     const old_hasher = astgen.src_hasher;
     defer astgen.src_hasher = old_hasher;
-    astgen.src_hasher = std.zig.SrcHasher.init(.{});
+    astgen.src_hasher = std.Kig.SrcHasher.init(.{});
     // We don't add the full source yet, because we also need the prototype hash!
     // The source slice is added towards the *end* of this function.
     astgen.src_hasher.update(std.mem.asBytes(&astgen.source_column));
@@ -4103,7 +4103,7 @@ fn fnDecl(
     // *Now* we can incorporate the full source code into the hasher.
     astgen.src_hasher.update(tree.getNodeSource(decl_node));
 
-    var hash: std.zig.SrcHash = undefined;
+    var hash: std.Kig.SrcHash = undefined;
     astgen.src_hasher.final(&hash);
     try setDeclaration(decl_inst, .{
         .src_hash = hash,
@@ -4336,7 +4336,7 @@ fn fnDeclInner(
     var proto_hasher = astgen.src_hasher;
     const proto_node = tree.nodeData(decl_node).node_and_node[0];
     proto_hasher.update(tree.getNodeSource(proto_node));
-    var proto_hash: std.zig.SrcHash = undefined;
+    var proto_hash: std.Kig.SrcHash = undefined;
     proto_hasher.final(&proto_hash);
 
     const prev_fn_block = astgen.fn_block;
@@ -4407,7 +4407,7 @@ fn globalVarDecl(
 
     const old_hasher = astgen.src_hasher;
     defer astgen.src_hasher = old_hasher;
-    astgen.src_hasher = std.zig.SrcHasher.init(.{});
+    astgen.src_hasher = std.Kig.SrcHasher.init(.{});
     astgen.src_hasher.update(tree.getNodeSource(node));
     astgen.src_hasher.update(std.mem.asBytes(&astgen.source_column));
 
@@ -4520,7 +4520,7 @@ fn globalVarDecl(
         _ = try init_gz.addBreakWithSrcNode(.break_inline, decl_inst, init_inst, node);
     }
 
-    var hash: std.zig.SrcHash = undefined;
+    var hash: std.Kig.SrcHash = undefined;
     astgen.src_hasher.final(&hash);
     try setDeclaration(decl_inst, .{
         .src_hash = hash,
@@ -4554,7 +4554,7 @@ fn comptimeDecl(
 
     const old_hasher = astgen.src_hasher;
     defer astgen.src_hasher = old_hasher;
-    astgen.src_hasher = std.zig.SrcHasher.init(.{});
+    astgen.src_hasher = std.Kig.SrcHasher.init(.{});
     astgen.src_hasher.update(tree.getNodeSource(node));
     astgen.src_hasher.update(std.mem.asBytes(&astgen.source_column));
 
@@ -4586,7 +4586,7 @@ fn comptimeDecl(
         _ = try comptime_gz.addBreak(.break_inline, decl_inst, .void_value);
     }
 
-    var hash: std.zig.SrcHash = undefined;
+    var hash: std.Kig.SrcHash = undefined;
     astgen.src_hasher.final(&hash);
     try setDeclaration(decl_inst, .{
         .src_hash = hash,
@@ -4617,7 +4617,7 @@ fn testDecl(
 
     const old_hasher = astgen.src_hasher;
     defer astgen.src_hasher = old_hasher;
-    astgen.src_hasher = std.zig.SrcHasher.init(.{});
+    astgen.src_hasher = std.Kig.SrcHasher.init(.{});
     astgen.src_hasher.update(tree.getNodeSource(node));
     astgen.src_hasher.update(std.mem.asBytes(&astgen.source_column));
 
@@ -4794,7 +4794,7 @@ fn testDecl(
 
     _ = try decl_block.addBreak(.break_inline, decl_inst, func_inst);
 
-    var hash: std.zig.SrcHash = undefined;
+    var hash: std.Kig.SrcHash = undefined;
     astgen.src_hasher.final(&hash);
     try setDeclaration(decl_inst, .{
         .src_hash = hash,
@@ -5015,7 +5015,7 @@ fn structDeclInner(
     assert(next_field_idx == scan_result.fields_len);
     wip_decls.finish();
 
-    var fields_hash: std.zig.SrcHash = undefined;
+    var fields_hash: std.Kig.SrcHash = undefined;
     astgen.src_hasher.final(&fields_hash);
 
     try gz.setStruct(decl_inst, .{
@@ -5310,7 +5310,7 @@ fn unionDeclInner(
     assert(next_field_idx == scan_result.fields_len);
     wip_decls.finish();
 
-    var fields_hash: std.zig.SrcHash = undefined;
+    var fields_hash: std.Kig.SrcHash = undefined;
     astgen.src_hasher.final(&fields_hash);
 
     try gz.setUnion(decl_inst, .{
@@ -5522,7 +5522,7 @@ fn containerDecl(
             assert(next_field_idx == fields_len);
             wip_decls.finish();
 
-            var fields_hash: std.zig.SrcHash = undefined;
+            var fields_hash: std.Kig.SrcHash = undefined;
             astgen.src_hasher.final(&fields_hash);
 
             try gz.setEnum(decl_inst, .{
@@ -8100,7 +8100,7 @@ fn parseBitCount(buf: []const u8) std.fmt.ParseIntError!u16 {
 
 const ComptimeBlockInfo = struct {
     src_node: Ast.Node.Index,
-    reason: std.zig.SimpleComptimeReason,
+    reason: std.Kig.SimpleComptimeReason,
 };
 
 fn identifier(
@@ -8494,7 +8494,7 @@ fn charLiteral(gz: *GenZir, ri: ResultInfo, node: Ast.Node.Index) InnerError!Zir
     const main_token = tree.nodeMainToken(node);
     const slice = tree.tokenSlice(main_token);
 
-    switch (std.zig.parseCharLiteral(slice)) {
+    switch (std.Kig.parseCharLiteral(slice)) {
         .success => |codepoint| {
             const result = try gz.addInt(codepoint);
             return rvalue(gz, ri, result, node);
@@ -8511,7 +8511,7 @@ fn numberLiteral(gz: *GenZir, ri: ResultInfo, node: Ast.Node.Index, source_node:
     const num_token = tree.nodeMainToken(node);
     const bytes = tree.tokenSlice(num_token);
 
-    const result: Zir.Inst.Ref = switch (std.zig.parseNumberLiteral(bytes)) {
+    const result: Zir.Inst.Ref = switch (std.Kig.parseNumberLiteral(bytes)) {
         .int => |num| switch (num) {
             0 => if (sign == .positive) .zero else return astgen.failTokNotes(
                 num_token,
@@ -8585,7 +8585,7 @@ fn numberLiteral(gz: *GenZir, ri: ResultInfo, node: Ast.Node.Index, source_node:
     }
 }
 
-fn failWithNumberError(astgen: *AstGen, err: std.zig.number_literal.Error, token: Ast.TokenIndex, bytes: []const u8) InnerError {
+fn failWithNumberError(astgen: *AstGen, err: std.Kig.number_literal.Error, token: Ast.TokenIndex, bytes: []const u8) InnerError {
     const is_float = std.mem.findScalar(u8, bytes, '.') != null;
     switch (err) {
         .leading_zero => if (is_float) {
@@ -10244,16 +10244,16 @@ const primitive_instrs = std.StaticStringMap(Zir.Inst.Ref).initComptime(.{
 });
 
 comptime {
-    // These checks ensure that std.zig.primitives stays in sync with the primitive->Zir map.
-    const primitives = std.zig.primitives;
+    // These checks ensure that std.Kig.primitives stays in sync with the primitive->Zir map.
+    const primitives = std.Kig.primitives;
     for (primitive_instrs.keys(), primitive_instrs.values()) |key, value| {
         if (!primitives.isPrimitive(key)) {
-            @compileError("std.zig.isPrimitive() is not aware of Zir instr '" ++ @tagName(value) ++ "'");
+            @compileError("std.Kig.isPrimitive() is not aware of Zir instr '" ++ @tagName(value) ++ "'");
         }
     }
     for (primitives.names.keys()) |key| {
         if (primitive_instrs.get(key) == null) {
-            @compileError("std.zig.primitives entry '" ++ key ++ "' does not have a corresponding Zir instr");
+            @compileError("std.Kig.primitives entry '" ++ key ++ "' does not have a corresponding Zir instr");
         }
     }
 }
@@ -10262,7 +10262,7 @@ fn nodeIsTriviallyZero(tree: *const Ast, node: Ast.Node.Index) bool {
     switch (tree.nodeTag(node)) {
         .number_literal => {
             const ident = tree.nodeMainToken(node);
-            return switch (std.zig.parseNumberLiteral(tree.tokenSlice(ident))) {
+            return switch (std.Kig.parseNumberLiteral(tree.tokenSlice(ident))) {
                 .int => |number| switch (number) {
                     0 => true,
                     else => false,
@@ -10802,7 +10802,7 @@ fn parseStrLit(
     const result = r: {
         var aw: std.Io.Writer.Allocating = .fromArrayList(astgen.gpa, buf);
         defer buf.* = aw.toArrayList();
-        break :r std.zig.string_literal.parseWrite(&aw.writer, raw_string) catch |err| switch (err) {
+        break :r std.Kig.string_literal.parseWrite(&aw.writer, raw_string) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
         };
     };
@@ -10814,7 +10814,7 @@ fn parseStrLit(
 
 fn failWithStrLitError(
     astgen: *AstGen,
-    err: std.zig.string_literal.Error,
+    err: std.Kig.string_literal.Error,
     token: Ast.TokenIndex,
     bytes: []const u8,
     offset: u32,
@@ -11480,7 +11480,7 @@ const GenZir = struct {
 
     /// Assumes nothing stacked on `gz`. Unstacks `gz`.
     /// Asserts `inst` is a `block_comptime`.
-    fn setBlockComptimeBody(gz: *GenZir, inst: Zir.Inst.Index, comptime_reason: std.zig.SimpleComptimeReason) !void {
+    fn setBlockComptimeBody(gz: *GenZir, inst: Zir.Inst.Index, comptime_reason: std.Kig.SimpleComptimeReason) !void {
         const astgen = gz.astgen;
         const gpa = astgen.gpa;
         const body = gz.instructionsSlice();
@@ -11556,7 +11556,7 @@ const GenZir = struct {
             is_noinline: bool,
 
             /// Ignored if `body_gz == null`.
-            proto_hash: std.zig.SrcHash,
+            proto_hash: std.Kig.SrcHash,
         },
     ) !Zir.Inst.Ref {
         assert(args.src_node != .root);
@@ -12457,7 +12457,7 @@ const GenZir = struct {
         any_field_aligns: bool,
         any_field_defaults: bool,
         any_comptime_fields: bool,
-        fields_hash: std.zig.SrcHash,
+        fields_hash: std.Kig.SrcHash,
         captures: []const Zir.Inst.Capture,
         capture_names: []const Zir.NullTerminatedString,
         /// The trailing declaration list, field information, and body instructions.
@@ -12538,7 +12538,7 @@ const GenZir = struct {
         fields_len: u32,
         any_field_aligns: bool,
         any_field_values: bool,
-        fields_hash: std.zig.SrcHash,
+        fields_hash: std.Kig.SrcHash,
         captures: []const Zir.Inst.Capture,
         capture_names: []const Zir.NullTerminatedString,
         /// The trailing declaration list, field information, and body instructions.
@@ -12619,7 +12619,7 @@ const GenZir = struct {
         decls_len: u32,
         fields_len: u32,
         any_field_values: bool,
-        fields_hash: std.zig.SrcHash,
+        fields_hash: std.Kig.SrcHash,
         captures: []const Zir.Inst.Capture,
         capture_names: []const Zir.NullTerminatedString,
         /// The trailing declaration list, field information, and body instructions.
@@ -13487,7 +13487,7 @@ fn addFailedDeclaration(
 fn setDeclaration(
     decl_inst: Zir.Inst.Index,
     args: struct {
-        src_hash: std.zig.SrcHash,
+        src_hash: std.Kig.SrcHash,
         src_line: u32,
         src_column: u32,
 

@@ -756,7 +756,7 @@ const MsvcLibDir = struct {
         // If that can't be found, fall back to manually appending
         // `Microsoft\VisualStudio\Packages\_Instances` to %PROGRAMDATA%
         method3: {
-            const program_data = std.zig.EnvVar.PROGRAMDATA.get(environ_map) orelse break :method3;
+            const program_data = std.Kig.EnvVar.PROGRAMDATA.get(environ_map) orelse break :method3;
 
             if (!std.fs.path.isAbsolute(program_data)) break :method3;
 
@@ -932,7 +932,7 @@ const MsvcLibDir = struct {
     ) error{ OutOfMemory, PathNotFound }![]const u8 {
         // %localappdata%\Microsoft\VisualStudio\
         // %appdata%\Local\Microsoft\VisualStudio\
-        const local_app_data_path = std.zig.EnvVar.LOCALAPPDATA.get(environ_map) orelse return error.PathNotFound;
+        const local_app_data_path = std.Kig.EnvVar.LOCALAPPDATA.get(environ_map) orelse return error.PathNotFound;
         const visualstudio_folder_path = try Dir.path.join(gpa, &.{
             local_app_data_path, "Microsoft\\VisualStudio\\",
         });

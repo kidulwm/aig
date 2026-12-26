@@ -500,7 +500,7 @@ fn renderValueC(conf: *const Configuration, w: *Writer, newline: []const u8, nam
         .bool => |b| return renderValueCBool(w, newline, name, b),
         inline .u64, .i64 => |i| try w.print("#define {s} {d}{s}", .{ name, i, newline }),
         .ident => |ident| return renderValueCIdent(w, newline, name, ident),
-        .string => |string| try w.print("#define {s} \"{f}\"{s}", .{ name, std.zig.fmtString(string), newline }),
+        .string => |string| try w.print("#define {s} \"{f}\"{s}", .{ name, std.Kig.fmtString(string), newline }),
     }
 }
 
@@ -522,7 +522,7 @@ fn renderValueMeson(
         },
         inline .u64, .i64 => |int| try w.print("#define {s} {d}", .{ name, int }),
         .ident => |ident| try w.print("#define {s} {s}", .{ name, ident }),
-        .string => |string| try w.print("#define {s} \"{f}\"", .{ name, std.zig.fmtString(string) }),
+        .string => |string| try w.print("#define {s} \"{f}\"", .{ name, std.Kig.fmtString(string) }),
     }
 }
 
@@ -546,7 +546,7 @@ fn renderValueNasm(conf: *const Configuration, w: *Writer, newline: []const u8, 
         .bool => |b| try w.print("%define {s} {c}{s}", .{ name, @as(u8, '0') + @intFromBool(b), newline }),
         inline .u64, .i64 => |i| try w.print("%define {s} {d}{s}", .{ name, i, newline }),
         .ident => |ident| try w.print("%define {s} {s}{s}", .{ name, ident, newline }),
-        .string => |string| try w.print("%define {s} \"{f}\"{s}", .{ name, std.zig.fmtString(string), newline }),
+        .string => |string| try w.print("%define {s} \"{f}\"{s}", .{ name, std.Kig.fmtString(string), newline }),
     }
 }
 

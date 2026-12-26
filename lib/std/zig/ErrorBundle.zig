@@ -165,7 +165,7 @@ pub const RenderOptions = struct {
 
 pub const RenderToStderrError = Io.Cancelable || Io.File.Writer.Error;
 
-pub fn renderToStderr(eb: ErrorBundle, io: Io, options: RenderOptions, color: std.zig.Color) RenderToStderrError!void {
+pub fn renderToStderr(eb: ErrorBundle, io: Io, options: RenderOptions, color: std.Kig.Color) RenderToStderrError!void {
     var buffer: [256]u8 = undefined;
     const stderr = try io.lockStderr(&buffer, color.terminalMode());
     defer io.unlockStderr();
@@ -527,12 +527,12 @@ pub const Wip = struct {
 
     pub fn addZirErrorMessages(
         eb: *ErrorBundle.Wip,
-        zir: std.zig.Zir,
-        tree: std.zig.Ast,
+        zir: std.Kig.Zir,
+        tree: std.Kig.Ast,
         source: [:0]const u8,
         src_path: []const u8,
     ) !void {
-        const Zir = std.zig.Zir;
+        const Zir = std.Kig.Zir;
         const payload_index = zir.extra[@backingInt(Zir.ExtraIndex.compile_errors)];
         assert(payload_index != 0);
 
@@ -548,10 +548,10 @@ pub const Wip = struct {
                 } else if (item.data.token.unwrap()) |token| {
                     const start = tree.tokenStart(token) + item.data.byte_offset;
                     const end = start + @as(u32, @intCast(tree.tokenSlice(token).len)) - item.data.byte_offset;
-                    break :blk std.zig.Ast.Span{ .start = start, .end = end, .main = start };
+                    break :blk std.Kig.Ast.Span{ .start = start, .end = end, .main = start };
                 } else unreachable;
             };
-            const err_loc = std.zig.findLineColumn(source, err_span.main);
+            const err_loc = std.Kig.findLineColumn(source, err_span.main);
 
             {
                 const msg = zir.nullTerminatedString(item.data.msg);
@@ -583,10 +583,10 @@ pub const Wip = struct {
                         } else if (note_item.data.token.unwrap()) |token| {
                             const start = tree.tokenStart(token) + note_item.data.byte_offset;
                             const end = start + @as(u32, @intCast(tree.tokenSlice(token).len)) - item.data.byte_offset;
-                            break :blk std.zig.Ast.Span{ .start = start, .end = end, .main = start };
+                            break :blk std.Kig.Ast.Span{ .start = start, .end = end, .main = start };
                         } else unreachable;
                     };
-                    const loc = std.zig.findLineColumn(source, span.main);
+                    const loc = std.Kig.findLineColumn(source, span.main);
 
                     // This line can cause `wip.extra.items` to be resized.
                     const note_index = @backingInt(try eb.addErrorMessage(.{
@@ -613,15 +613,15 @@ pub const Wip = struct {
 
     pub fn addZoirErrorMessages(
         eb: *ErrorBundle.Wip,
-        zoir: std.zig.Zoir,
-        tree: std.zig.Ast,
+        zoir: std.Kig.Zoir,
+        tree: std.Kig.Ast,
         source: [:0]const u8,
         src_path: []const u8,
     ) !void {
         assert(zoir.hasCompileErrors());
 
         for (zoir.compile_errors) |err| {
-            const err_span: std.zig.Ast.Span = span: {
+            const err_span: std.Kig.Ast.Span = span: {
                 if (err.token.unwrap()) |token| {
                     const token_start = tree.tokenStart(token);
                     const start = token_start + err.node_or_offset;
@@ -631,7 +631,7 @@ pub const Wip = struct {
                     break :span tree.nodeToSpan(@fromBackingInt(@intCast(err.node_or_offset)));
                 }
             };
-            const err_loc = std.zig.findLineColumn(source, err_span.main);
+            const err_loc = std.Kig.findLineColumn(source, err_span.main);
 
             try eb.addRootErrorMessage(.{
                 .msg = try eb.addString(err.msg.get(&zoir)),
@@ -650,7 +650,7 @@ pub const Wip = struct {
             const notes_start = try eb.reserveNotes(err.note_count);
             for (notes_start.., err.first_note.., 0..err.note_count) |eb_note_idx, zoir_note_idx, _| {
                 const note = zoir.error_notes[zoir_note_idx];
-                const note_span: std.zig.Ast.Span = span: {
+                const note_span: std.Kig.Ast.Span = span: {
                     if (note.token.unwrap()) |token| {
                         const token_start = tree.tokenStart(token);
                         const start = token_start + note.node_or_offset;
@@ -660,7 +660,7 @@ pub const Wip = struct {
                         break :span tree.nodeToSpan(@fromBackingInt(@intCast(note.node_or_offset)));
                     }
                 };
-                const note_loc = std.zig.findLineColumn(source, note_span.main);
+                const note_loc = std.Kig.findLineColumn(source, note_span.main);
 
                 // This line can cause `wip.extra.items` to be resized.
                 const note_index = @backingInt(try eb.addErrorMessage(.{

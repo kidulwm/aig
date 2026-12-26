@@ -111,7 +111,13 @@ pub const tz = @import("tz.zig");
 pub const unicode = @import("unicode.zig");
 pub const valgrind = @import("valgrind.zig");
 pub const wasm = @import("wasm.zig");
-pub const zig = @import("zig.zig");
+/// The Kig namespace: the compiler's own types and helpers live here, not under
+/// a name borrowed from upstream.
+pub const Kig = @import("Kig.zig");
+/// Transitional alias — seed-built fixtures (test/standalone, the bootstrap
+/// build script) and not-yet-converted trees still spell it this way. This is
+/// the last line of `zig` to delete; nothing new may use it.
+pub const zig = Kig;
 pub const zip = @import("zip.zig");
 pub const zon = @import("zon.zig");
 pub const start = @import("start.zig");

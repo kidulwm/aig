@@ -15,10 +15,10 @@
 
 const std = @import("std");
 const AstRlAnnotate = @This();
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const Allocator = std.mem.Allocator;
 const AutoHashMapUnmanaged = std.AutoHashMapUnmanaged;
-const BuiltinFn = std.zig.BuiltinFn;
+const BuiltinFn = std.Kig.BuiltinFn;
 const assert = std.debug.assert;
 
 gpa: Allocator,
@@ -760,7 +760,7 @@ fn identString(astrl: *AstRlAnnotate, token: Ast.TokenIndex) ![]const u8 {
     if (!std.mem.startsWith(u8, ident_name, "@")) {
         return ident_name;
     }
-    return std.zig.string_literal.parseAlloc(astrl.arena, ident_name[1..]) catch |err| switch (err) {
+    return std.Kig.string_literal.parseAlloc(astrl.arena, ident_name[1..]) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.InvalidLiteral => "", // This pass can safely return garbage on invalid AST
     };

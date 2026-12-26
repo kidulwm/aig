@@ -34,7 +34,7 @@ pub fn make(
 
     if (conf_ia.bin_dir.value) |bin_dir| {
         if (conf_comp.generated_bin.value) |generated_bin| {
-            const bin_sub_path = if (conf_ia.bin_sub_path.value) |s| s.slice(conf) else try std.zig.binNameAlloc(arena, .{
+            const bin_sub_path = if (conf_ia.bin_sub_path.value) |s| s.slice(conf) else try std.Kig.binNameAlloc(arena, .{
                 .root_name = conf_comp.root_name.slice(conf),
                 .cpu_arch = target.flags.cpu_arch.unwrap().?,
                 .os_tag = target.flags.os_tag.unwrap().?,

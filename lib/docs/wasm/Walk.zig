@@ -2,7 +2,7 @@
 
 const Walk = @This();
 const std = @import("std");
-const Ast = std.zig.Ast;
+const Ast = std.Kig.Ast;
 const assert = std.debug.assert;
 const log = std.log;
 const gpa = std.heap.wasm_allocator;
@@ -200,7 +200,7 @@ pub const File = struct {
                     if (isPrimitiveNonType(ident_name))
                         return .{ .primitive = node };
 
-                    if (std.zig.primitives.isPrimitive(ident_name))
+                    if (std.Kig.primitives.isPrimitive(ident_name))
                         return .type;
 
                     if (file.ident_decls.get(name_token)) |decl_node| {
@@ -315,7 +315,7 @@ pub const File = struct {
             if (std.mem.eql(u8, builtin_name, "@import")) {
                 const str_lit_token = ast.nodeMainToken(params[0]);
                 const str_bytes = ast.tokenSlice(str_lit_token);
-                const file_path = std.zig.string_literal.parseAlloc(gpa, str_bytes) catch @panic("OOM");
+                const file_path = std.Kig.string_literal.parseAlloc(gpa, str_bytes) catch @panic("OOM");
                 defer gpa.free(file_path);
                 if (modules.get(file_path)) |imported_file_index| {
                     return .{ .alias = File.Index.findRootDecl(imported_file_index) };
@@ -437,7 +437,7 @@ fn parse(file_name: []const u8, source: []u8) Oom!Ast {
         defer rendered_err.deinit();
         for (ast.errors) |err| {
             const err_offset = token_offsets[err.token] + ast.errorOffset(err);
-            const err_loc = std.zig.findLineColumn(ast.source, err_offset);
+            const err_loc = std.Kig.findLineColumn(ast.source, err_offset);
             rendered_err.clearRetainingCapacity();
             ast.renderError(err, &rendered_err.writer) catch |e| switch (e) {
                 error.WriteFailed => return error.OutOfMemory,

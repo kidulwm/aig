@@ -3,14 +3,14 @@
 
 const std = @import("../std.zig");
 const Smith = std.testing.Smith;
-const Token = std.zig.Token;
-const TokenList = std.zig.Ast.TokenList;
+const Token = std.Kig.Token;
+const TokenList = std.Kig.Ast.TokenList;
 const TokenSmith = @This();
 
 source_buf: [4096]u8,
 source_len: u32,
 tag_buf: [512]Token.Tag,
-start_buf: [512]std.zig.Ast.ByteOffset,
+start_buf: [512]std.Kig.Ast.ByteOffset,
 tags_len: u16,
 
 fn symbolLenWeights(t: *TokenSmith, min: u32, reserve: u32) [2]Smith.Weight {
@@ -261,7 +261,7 @@ fn checkSource(_: void, smith: *Smith) !void {
     var t: TokenSmith = .gen(smith);
     try std.testing.expectEqual(Token.Tag.eof, t.tag_buf[t.tags_len - 1]);
 
-    var tokenizer: std.zig.Tokenizer = .init(t.source());
+    var tokenizer: std.Kig.Tokenizer = .init(t.source());
     for (t.tag_buf[0..t.tags_len], t.start_buf[0..t.tags_len]) |tag, start| {
         const tok = tokenizer.next();
         try std.testing.expectEqual(tok.tag, tag);
