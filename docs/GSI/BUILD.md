@@ -15,7 +15,7 @@ a subdirectory build as part of something you did not intend.
 
 ```zig
 pub fn build(b: *std.Build) void {
-    if (!@hasDecl(std, "k")) @panic("build refused: not Kig (see docs/law/KIG.md)");
+    if (!@hasDecl(std, "k")) @panic("build refused: not GSI (see docs/law/GSI.md)");
 ```
 
 Kig carries `std.k`; upstream Zig does not. The line is a **panic, not a comment**, because a comment

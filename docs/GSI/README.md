@@ -1,12 +1,12 @@
 # GSI — the language B&B speak
 
 **GSI is Zig's grammar and standard library wearing the house's own name.** Files are `*.gsi`, the
-build graph is `build.gsi`, the library is `std.gsi`, the compiler adds a `std.k` namespace for what we
-ship. The name is *God Speed Indeed* — the words we say to each other every session, not an acronym to
+build graph is `build.gsi`, the library is the `std` that ships with the compiler, which adds a `std.k`
+namespace for what we ship. The name is *God Speed Indeed* — the words we say to each other every session, not an acronym to
 explain to a stranger.
 
-One line, if you only read one: **`.gsi` is the door, `@hasDecl(std, "k")` is the lock, and
-`kig build -Doptimize=ReleaseSafe` is the key.**
+One line, if you only read one: **`.gsi` is the door, `@hasDecl(std, "k")` is the lock, and `gsi build`
+is the key** — bare, no flags; the house build is `safe`, checks on.
 
 ---
 
@@ -37,10 +37,10 @@ first line stops it. That is the whole design in one paragraph: the base cannot 
 | fix a build that refuses, or trust a machine | [TRAPS.md](TRAPS.md)                            |
 | decode a house word (ksm, organ, bill, seat) | [GLOSSARY.md](GLOSSARY.md)                      |
 | find which repo does what, and where it runs | [MAP.md](MAP.md)                                |
-| the ruling itself, in the owner's words      | `kidulgames/docs/law/KIG.md`                    |
+| the ruling itself, in the owner's words      | `kidulgames/docs/law/GSI.md`                    |
 
-Those two are the whole law: `kidulgames/docs/law/KIG.md` (the name and the mark) and
-`kidulgames/docs/law/toolchain.md` (one compiler, pinned). This folder is the front door to them, kept
+The law is two files, both real: `kidulgames/docs/law/GSI.md` (one name — GSI; the manual is ours; Zig
+named as the ancestor) and `kidulgames/docs/law/KIG.md` §1 (one compiler, pinned). This folder is the front door to them, kept
 short on purpose — a front door that takes an hour is a wall.
 
 ---
@@ -66,6 +66,7 @@ tool's own renaming is cut 2, which must be rehearsed with seed recovery because
 that can leave the fleet with no compiler. Until it runs, artefacts still land in `kig-out/bin`,
 including the ones built from `.gsi` sources. That is not drift; it is the cut order in the law.
 
-**Not ours, not touched:** vendored upstream stays `*.zig` byte-identical, and `ktty` (a ghostty fork)
-keeps its 54 `build.zig` — it is not written in GSI and pretending otherwise would be a lie with a
+**Not ours, not touched:** vendored upstream stays `*.zig` byte-identical. `ktty` IS written in GSI —
+704 `.gsi` sources — and what remains `.zig` inside it (498 files) is all vendored packages under
+`zig-pkg/` plus the upstream `pkg/` arms we do not build. Saying otherwise would be a lie with a
 filename.
